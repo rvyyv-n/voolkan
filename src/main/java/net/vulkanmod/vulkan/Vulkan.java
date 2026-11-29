@@ -3,7 +3,7 @@ package net.vulkanmod.vulkan;
 /*
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
- * render path (dynamic rendering or legacy render pass) is chosen at runtime; validation layers are enabled with -Dvoolkan.validation=true; checkResult only throws on negative (error) VkResult codes; VMA memory budget bit enabled when VK_EXT_memory_budget is active; enable VK_KHR_portability_enumeration when advertised, query VK_EXT_layer_settings support, log startup capabilities, and shut down platform power probe on cleanup.
+ * render path (dynamic rendering or legacy render pass) is chosen at runtime; validation layers are enabled with -Dvoolkan.validation=true; checkResult only throws on negative (error) VkResult codes; VMA memory budget bit enabled when VK_EXT_memory_budget is active; enable VK_KHR_portability_enumeration when advertised, query VK_EXT_layer_settings support, log startup capabilities, resolve v1.5 adaptiveVsync migration on VSync sync, and shut down platform power probe on cleanup.
  */
 
 import dev.voolkan.cache.PipelineWarmup;
@@ -475,8 +475,9 @@ public class Vulkan {
     }
 
     public static void setVsync(boolean b) {
+        boolean migrated = Initializer.CONFIG != null && Initializer.CONFIG.resolveAdaptiveVsyncMigration(b);
         SwapChain swapChain = Renderer.getInstance().getSwapChain();
-        if (swapChain.isVsync() != b) {
+        if (swapChain.isVsync() != b || migrated) {
             Renderer.scheduleSwapChainUpdate();
             swapChain.setVsync(b);
         }

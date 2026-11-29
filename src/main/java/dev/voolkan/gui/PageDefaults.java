@@ -4,6 +4,7 @@
  */
 package dev.voolkan.gui;
 
+import dev.voolkan.qol.PresentModeOption;
 import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.GraphicsPreset;
@@ -51,11 +52,13 @@ public final class PageDefaults {
         DEFAULTS.put("voolkan.options.worldScale", 100);
 
         // Video — Latency
+        DEFAULTS.put("voolkan.options.presentMode", PresentModeOption.AUTO);
         DEFAULTS.put("options.vsync", true);
-        DEFAULTS.put("voolkan.options.adaptiveVsync", false);
         DEFAULTS.put("options.framerateLimit", 120);
         DEFAULTS.put("options.inactivityFpsLimit", InactivityFpsLimit.AFK);
         DEFAULTS.put("voolkan.options.backgroundFps", 30);
+        DEFAULTS.put("voolkan.options.pauseOnMinimize", false);
+        DEFAULTS.put("voolkan.options.backgroundVolume", 100);
         DEFAULTS.put("voolkan.options.batteryFps", 0);
         DEFAULTS.put("vulkanmod.options.lowLatency", false);
         DEFAULTS.put("vulkanmod.options.frameQueue", 2);
@@ -101,6 +104,8 @@ public final class PageDefaults {
         DEFAULTS.put("vulkanmod.options.builderThreads", 0);
         DEFAULTS.put("vulkanmod.options.textureAnimations", true);
         DEFAULTS.put("voolkan.options.showFrameTimeF3", true);
+        DEFAULTS.put("voolkan.options.miniHud", false);
+        DEFAULTS.put("voolkan.options.miniHudCorner", 0);
         DEFAULTS.put("vulkanmod.options.wayland", false);
         DEFAULTS.put("vulkanmod.options.deviceSelector", -1);
     }
@@ -234,8 +239,8 @@ public final class PageDefaults {
      * Stages default values onto every active registered option on {@code page}.
      * Snapshots initially active options before Pass 0 so dependent options deactivated mid-pass
      * (e.g. Max Anisotropy when Texture Filtering resets to NONE) still restore their defaults,
-     * and runs a second pass for newly activated dependent options (e.g. Adaptive VSync when VSync
-     * resets to ON).
+     * and runs a second pass for newly activated dependent options (e.g. VSync when Present Mode
+     * resets to Auto).
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static int restore(OptionPage page) {

@@ -4,6 +4,7 @@
  */
 package dev.voolkan.gui;
 
+import dev.voolkan.qol.PresentModeOption;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.network.chat.Component;
@@ -46,10 +47,12 @@ public enum Preset {
     static {
         // Video — Display & Latency
         put("vulkanmod.options.refreshRate", MAX, MAX, null, null, null);
+        put("voolkan.options.presentMode", PresentModeOption.AUTO, PresentModeOption.AUTO, PresentModeOption.AUTO, PresentModeOption.AUTO, PresentModeOption.AUTO);
         put("options.vsync", false, false, true, true, true);
-        put("voolkan.options.adaptiveVsync", false, false, null, null, false);
         put("options.framerateLimit", 260, 260, 120, 144, 60);
         put("voolkan.options.backgroundFps", null, null, null, null, 15);
+        put("voolkan.options.pauseOnMinimize", null, null, null, null, true);
+        put("voolkan.options.backgroundVolume", null, null, null, null, 25);
         put("voolkan.options.batteryFps", null, null, null, null, 60);
         put("vulkanmod.options.lowLatency", true, true, false, false, false);
         put("vulkanmod.options.frameQueue", 1, 1, 2, 2, 2);

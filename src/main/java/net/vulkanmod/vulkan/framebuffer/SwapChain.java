@@ -4,12 +4,13 @@ package net.vulkanmod.vulkan.framebuffer;
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
  * configurable swapchain image count; BGRA swapchain format preferred over RGBA; log readable swapchain configuration via StartupLog;
- * macOS/MoltenVK present-mode and image-count clamps, Adaptive VSync (FIFO_RELAXED) support/selection, and MemoryStack fix in getExtent.
+ * macOS/MoltenVK present-mode and image-count clamps, unified Present Mode selection/caching, and MemoryStack fix in getExtent.
  */
 
 import dev.voolkan.compat.MacPerfOpts;
 import dev.voolkan.compat.StartupLog;
 import dev.voolkan.macos.MacosWindowUtil;
+import dev.voolkan.qol.PresentModeOption;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
 import net.vulkanmod.Initializer;
 import net.vulkanmod.config.Platform;
@@ -53,6 +54,10 @@ public class SwapChain extends Framebuffer {
     }
 
     private static volatile boolean adaptiveVsyncSupported = false;
+    private static volatile PresentModeOption[] supportedPresentModes = new PresentModeOption[]{
+            PresentModeOption.AUTO,
+            PresentModeOption.FIFO
+    };
 
     private final Long2ReferenceOpenHashMap<long[]> FBO_map = new Long2ReferenceOpenHashMap<>();
 
@@ -383,21 +388,24 @@ public class SwapChain extends Framebuffer {
     }
 
     private int getPresentMode(IntBuffer availablePresentModes) {
-        boolean hasFifoRelaxed = !isMacOrMoltenVK()
-                && containsPresentMode(availablePresentModes, VK_PRESENT_MODE_FIFO_RELAXED_KHR);
-        adaptiveVsyncSupported = hasFifoRelaxed;
+        updateSupportedPresentModes(availablePresentModes);
 
-        int requestedMode;
-        if (vsync) {
-            boolean wantAdaptive = Initializer.CONFIG != null && Initializer.CONFIG.adaptiveVsync;
-            requestedMode = (wantAdaptive && hasFifoRelaxed)
-                    ? VK_PRESENT_MODE_FIFO_RELAXED_KHR
-                    : VK_PRESENT_MODE_FIFO_KHR;
-        } else {
-            requestedMode = defUncappedMode;
+        PresentModeOption configured = PresentModeOption.AUTO;
+        if (Initializer.CONFIG != null && !Initializer.CONFIG.isPendingAdaptiveVsyncMigration()) {
+            configured = PresentModeOption.fromConfig(Initializer.CONFIG.presentMode);
         }
 
-        if (isMacOrMoltenVK() && requestedMode == VK_PRESENT_MODE_MAILBOX_KHR) {
+        int requestedMode;
+        if (configured == PresentModeOption.AUTO) {
+            requestedMode = vsync ? VK_PRESENT_MODE_FIFO_KHR : defUncappedMode;
+        } else {
+            requestedMode = configured.vkMode();
+        }
+
+        if (isMacOrMoltenVK()
+                && (requestedMode == VK_PRESENT_MODE_MAILBOX_KHR || requestedMode == VK_PRESENT_MODE_FIFO_RELAXED_KHR)) {
+            Initializer.LOGGER.warn("Present mode {} is clamped on macOS/MoltenVK: using FIFO present mode",
+                    getDisplayModeString(requestedMode));
             requestedMode = VK_PRESENT_MODE_FIFO_KHR;
         }
 
@@ -411,6 +419,29 @@ public class SwapChain extends Framebuffer {
 
         Initializer.LOGGER.warn("Requested mode not supported: " + getDisplayModeString(requestedMode) + ": using FIFO present mode");
         return VK_PRESENT_MODE_FIFO_KHR;
+    }
+
+    private static void updateSupportedPresentModes(IntBuffer availablePresentModes) {
+        boolean mac = isMacOrMoltenVK();
+        List<PresentModeOption> modes = new ArrayList<>(5);
+        modes.add(PresentModeOption.AUTO);
+
+        if (containsPresentMode(availablePresentModes, VK_PRESENT_MODE_IMMEDIATE_KHR)) {
+            modes.add(PresentModeOption.IMMEDIATE);
+        }
+        if (!mac && containsPresentMode(availablePresentModes, VK_PRESENT_MODE_MAILBOX_KHR)) {
+            modes.add(PresentModeOption.MAILBOX);
+        }
+        // FIFO is guaranteed by the Vulkan specification.
+        modes.add(PresentModeOption.FIFO);
+
+        boolean hasFifoRelaxed = !mac && containsPresentMode(availablePresentModes, VK_PRESENT_MODE_FIFO_RELAXED_KHR);
+        if (hasFifoRelaxed) {
+            modes.add(PresentModeOption.FIFO_RELAXED);
+        }
+
+        adaptiveVsyncSupported = hasFifoRelaxed;
+        supportedPresentModes = modes.toArray(new PresentModeOption[0]);
     }
 
     private static boolean containsPresentMode(IntBuffer availablePresentModes, int targetMode) {
@@ -543,6 +574,23 @@ public class SwapChain extends Framebuffer {
 
     public static boolean isAdaptiveVsyncSupported() {
         return adaptiveVsyncSupported;
+    }
+
+    /** Returns driver-supported present mode options (always includes {@link PresentModeOption#AUTO} and {@code FIFO}, clamped on macOS/MoltenVK). */
+    public static PresentModeOption[] getSupportedPresentModes() {
+        return supportedPresentModes.clone();
+    }
+
+    public static boolean isPresentModeSupported(PresentModeOption mode) {
+        if (mode == null) {
+            return false;
+        }
+        for (PresentModeOption supported : supportedPresentModes) {
+            if (supported == mode) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public int getActivePresentMode() {

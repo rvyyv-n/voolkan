@@ -3,9 +3,10 @@ package net.vulkanmod.config.gui;
 /*
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
- * voolkan name and logo in the settings screen header.
+ * voolkan name and logo in the settings screen header; synchronize QolState on settings apply.
  */
 
+import dev.voolkan.qol.QolState;
 import it.unimi.dsi.fastutil.objects.ObjectArraySet;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
@@ -30,7 +31,10 @@ public class ModSettingsRegistry {
         ModSettingsEntry vulkanModSettings = new ModSettingsEntry(Component.literal("voolkan").withStyle(ChatFormatting.DARK_RED),
                                                                   () -> Identifier.fromNamespaceAndPath("vulkanmod", "voolkan_icon.png"),
                                                                   Options::getOptionPages,
-                                                                  () -> Initializer.CONFIG.write());
+                                                                  () -> {
+                                                                      QolState.sync(Initializer.CONFIG);
+                                                                      Initializer.CONFIG.write();
+                                                                  });
         this.addModEntry(vulkanModSettings);
 
         // build and add vulkanmod settings entrypoints

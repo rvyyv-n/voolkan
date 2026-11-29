@@ -3,11 +3,16 @@ package net.vulkanmod.config;
 /*
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
- * add the renderPath, lowLatency, swapChainImages, pipelineCache, backgroundFps, batteryFps, worldScale, blockEntityDistance, chunkUploadBudget, maxParticles, adaptiveVsync, macNativeFullscreen, and macReduceResolution options, and apply macOS fresh-config defaults.
+ * add the renderPath, lowLatency, swapChainImages, pipelineCache, backgroundFps, batteryFps, worldScale, blockEntityDistance,
+ * chunkUploadBudget, maxParticles, presentMode (with adaptiveVsync migration), miniHud, miniHudCorner, pauseOnMinimize,
+ * backgroundVolume, macNativeFullscreen, and macReduceResolution options, and apply macOS fresh-config defaults.
  */
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import dev.voolkan.qol.PresentModeOption;
 import net.vulkanmod.config.video.VideoModeSet;
 
 import java.io.FileReader;
@@ -51,10 +56,25 @@ public class Config {
     public int chunkUploadBudget = 0;
     /** Per-frame quad particle limit; 0 = Unlimited (vanilla behavior). */
     public int maxParticles = 0;
-    /** Use VK_PRESENT_MODE_FIFO_RELAXED_KHR when VSync is on and the driver supports it. */
+    /**
+     * Unified Vulkan swapchain present mode: "auto", "immediate", "mailbox", "fifo", or "fifo_relaxed".
+     * "auto" follows vanilla VSync and platform/driver capabilities.
+     */
+    public String presentMode = "auto";
+    /** Legacy v1.5 flag retained for backward JSON migration into {@link #presentMode}. */
     public boolean adaptiveVsync = false;
     /** Show rolling average frame time and 1% low FPS readout on the F3 debug screen. */
     public boolean showFrameTimeF3 = true;
+    /** Show compact zero-alloc FPS / frametime / 1% low / VRAM Mini-HUD in-game (default off). */
+    public boolean miniHud = false;
+    /** Screen corner for Mini-HUD: 0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right. */
+    public int miniHudCorner = 0;
+    /** Pause GPU rendering and chunk uploads while the window is minimized (default off). */
+    public boolean pauseOnMinimize = false;
+    /** Master audio gain percentage (0..100) while unfocused/minimized; 100 = unchanged/off. */
+    public int backgroundVolume = 100;
+    /** Excluded from JSON by Modifier.PRIVATE: true when a v1.5 config with adaptiveVsync=true awaits VSync state. */
+    private boolean pendingAdaptiveVsyncMigration = false;
     /** Opt out of Windows fullscreen exclusive / independent flip via VK_EXT_full_screen_exclusive (for capture compatibility). */
     public boolean disallowFullscreenExclusive = false;
     /** Use native macOS fullscreen Spaces instead of borderless fullscreen (macOS only). */
@@ -97,7 +117,19 @@ public class Config {
 
         if (Files.exists(path)) {
             try (FileReader fileReader = new FileReader(path.toFile())) {
-                config = GSON.fromJson(fileReader, Config.class);
+                JsonElement root = JsonParser.parseReader(fileReader);
+                config = GSON.fromJson(root, Config.class);
+                if (config == null) {
+                    config = new Config();
+                    config.applyPlatformDefaults();
+                    config.write();
+                } else {
+                    boolean hasPresentMode = root != null
+                            && root.isJsonObject()
+                            && root.getAsJsonObject().has("presentMode")
+                            && !root.getAsJsonObject().get("presentMode").isJsonNull();
+                    config.postLoadMigrate(hasPresentMode);
+                }
             } catch (IOException exception) {
                 throw new RuntimeException(exception.getMessage());
             }
@@ -111,6 +143,69 @@ public class Config {
         return config;
     }
 
+    private void postLoadMigrate(boolean hasPresentMode) {
+        boolean dirty = false;
+
+        if (!hasPresentMode) {
+            if (this.adaptiveVsync) {
+                // Defer final decision until vanilla VSync state is applied via Vulkan.setVsync().
+                this.presentMode = "auto";
+                this.pendingAdaptiveVsyncMigration = true;
+            } else {
+                this.presentMode = "auto";
+                dirty = true;
+            }
+        } else {
+            String normalized = PresentModeOption.normalizeConfigValue(this.presentMode);
+            if (!normalized.equals(this.presentMode)) {
+                this.presentMode = normalized;
+                dirty = true;
+            }
+            boolean expectedAdaptive = "fifo_relaxed".equals(this.presentMode);
+            if (this.adaptiveVsync != expectedAdaptive) {
+                this.adaptiveVsync = expectedAdaptive;
+                dirty = true;
+            }
+        }
+
+        int clampedCorner = Math.max(0, Math.min(3, this.miniHudCorner));
+        if (clampedCorner != this.miniHudCorner) {
+            this.miniHudCorner = clampedCorner;
+            dirty = true;
+        }
+        int clampedBgVol = Math.max(0, Math.min(100, this.backgroundVolume));
+        if (clampedBgVol != this.backgroundVolume) {
+            this.backgroundVolume = clampedBgVol;
+            dirty = true;
+        }
+
+        if (dirty) {
+            this.write();
+        }
+    }
+
+    public boolean isPendingAdaptiveVsyncMigration() {
+        return this.pendingAdaptiveVsyncMigration;
+    }
+
+    /**
+     * Completes v1.5 {@code adaptiveVsync -> presentMode} migration once vanilla VSync state is known.
+     * Maps {@code adaptiveVsync == true} with VSync ON to {@code "fifo_relaxed"} and otherwise
+     * {@code "auto"}, then persists cleanly.
+     *
+     * @return {@code true} if {@link #presentMode} changed from {@code "auto"} and requires a swapchain update
+     */
+    public boolean resolveAdaptiveVsyncMigration(boolean vsyncEnabled) {
+        if (!this.pendingAdaptiveVsyncMigration) {
+            return false;
+        }
+        this.pendingAdaptiveVsyncMigration = false;
+        this.presentMode = vsyncEnabled ? PresentModeOption.FIFO_RELAXED.configId() : PresentModeOption.AUTO.configId();
+        this.adaptiveVsync = vsyncEnabled;
+        this.write();
+        return vsyncEnabled;
+    }
+
     private void applyPlatformDefaults() {
         if (Platform.isMacOS()) {
             // Overlap CPU/GPU across frameQueueSize=2 (safe with per-frame depth attachments)
@@ -121,6 +216,7 @@ public class Config {
             this.swapChainImages = 0;
             this.macNativeFullscreen = false;
             this.macReduceResolution = false;
+            this.presentMode = "auto";
             this.adaptiveVsync = false;
             this.indirectDraw = false;
         }

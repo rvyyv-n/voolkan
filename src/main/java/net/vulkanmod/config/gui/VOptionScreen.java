@@ -12,6 +12,7 @@ import com.google.common.collect.Lists;
 import dev.voolkan.compat.DiagnosticsReport;
 import dev.voolkan.gui.OptionResetControl;
 import dev.voolkan.gui.PageDefaults;
+import dev.voolkan.qol.QolState;
 import net.minecraft.ChatFormatting;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
@@ -26,6 +27,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import net.vulkanmod.Initializer;
 import net.vulkanmod.config.UpdateChecker;
 import net.vulkanmod.config.gui.render.GuiRenderer;
 import net.vulkanmod.config.gui.util.SearchHelper;
@@ -789,6 +791,7 @@ public class VOptionScreen extends Screen {
         for (var modEntry : this.modSettingsEntries) {
             modEntry.runOnApply();
         }
+        QolState.sync(Initializer.CONFIG);
 
         this.updateState();
     }

@@ -3,7 +3,8 @@ package net.vulkanmod.mixin.window;
 /*
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
- * restore macOS Retina/graphics-switching GLFW hints and add macOS borderless/native fullscreen handling.
+ * restore macOS Retina/graphics-switching GLFW hints and add macOS borderless/native fullscreen handling;
+ * select the active monitor before validating config video modes and position windowed fullscreen on the selected monitor.
  */
 
 import com.mojang.blaze3d.TracyFrameCapture;
@@ -162,6 +163,7 @@ public abstract class WindowMixin {
         }
 
         Config config = Initializer.CONFIG;
+        VideoModeManager.selectBestMonitor((Window) (Object) this);
         VideoModeManager.checkConfigVideoMode(config);
 
         if (this.fullscreen) {
@@ -170,7 +172,6 @@ public abstract class WindowMixin {
 
         if (this.fullscreen) {
             {
-                VideoModeManager.selectBestMonitor((Window) (Object) this);
                 long monitor = VideoModeManager.selectedMonitor;
                 VideoModeSet.VideoMode videoMode = config.videoMode;
 
@@ -186,7 +187,10 @@ public abstract class WindowMixin {
 
                 if (!supported) {
                     LOGGER.error("Resolution not supported, using first available as fallback");
-                    videoMode = VideoModeManager.getFirstAvailable().getVideoMode();
+                    VideoModeSet fallback = VideoModeManager.getFirstAvailable();
+                    if (fallback != null) {
+                        videoMode = fallback.getVideoMode();
+                    }
                 }
 
                 if (!this.wasOnFullscreen) {
@@ -206,8 +210,12 @@ public abstract class WindowMixin {
             }
         }
         else if (config.windowMode == WindowMode.WINDOWED_FULLSCREEN.mode) {
-            VideoModeManager.selectBestMonitor((Window) (Object) this);
             VideoModeSet.VideoMode videoMode = VideoModeManager.getOsVideoMode();
+            Monitor monitor = VideoModeManager.monitors != null
+                    ? VideoModeManager.monitors.get(VideoModeManager.selectedMonitor)
+                    : null;
+            int monX = monitor != null ? monitor.getX() : 0;
+            int monY = monitor != null ? monitor.getY() : 0;
 
             if (!this.wasOnFullscreen) {
                 this.windowedX = this.x;
@@ -220,8 +228,10 @@ public abstract class WindowMixin {
             int height = videoMode.height;
 
             GLFW.glfwSetWindowAttrib(this.handle, GLFW_DECORATED, GLFW_FALSE);
-            GLFW.glfwSetWindowMonitor(this.handle, 0L, 0, 0, width, height, -1);
+            GLFW.glfwSetWindowMonitor(this.handle, 0L, monX, monY, width, height, -1);
 
+            this.x = monX;
+            this.y = monY;
             this.width = width;
             this.height = height;
             this.wasOnFullscreen = true;

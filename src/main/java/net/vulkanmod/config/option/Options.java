@@ -7,7 +7,9 @@ package net.vulkanmod.config.option;
  * frame queue of 1, low-latency and swapchain image-count options;
  * regroup latency controls onto a dedicated Latency block on the Video page, add block titles across all pages,
  * read-only Compatibility block, Presets row (including Competitive & Battery), World Resolution, background/battery FPS caps,
- * block entity distance, chunk upload budget, particle limit, adaptive VSync, F3 frame-time toggle, and macOS fullscreen/swapchain options.
+ * block entity distance, chunk upload budget, particle limit, unified Present Mode selector, F3 frame-time and compact Mini-HUD toggles,
+ * Dynamic FPS+ controls (pause on minimize, background volume), select the active monitor before validating video modes and sync fallback modes,
+ * and macOS fullscreen/swapchain options.
  */
 
 import com.mojang.blaze3d.platform.Window;
@@ -15,6 +17,8 @@ import dev.voolkan.compat.CompatInfo;
 import dev.voolkan.gui.InfoOption;
 import dev.voolkan.gui.Preset;
 import dev.voolkan.power.PowerSources;
+import dev.voolkan.qol.PresentModeOption;
+import dev.voolkan.qol.QolState;
 import dev.voolkan.render.ChunkUploadBudget;
 import dev.voolkan.render.ParticleCap;
 import dev.voolkan.render.WorldScale;
@@ -81,9 +85,12 @@ public abstract class Options {
     }
 
     public static OptionBlock[] getVideoOpts() {
-        VideoModeManager.checkConfigVideoMode(config);
         VideoModeManager.selectBestMonitor(window);
+        VideoModeManager.checkConfigVideoMode(config);
         var resolutions = VideoModeManager.getVideoResolutions();
+        if (resolutions == null || resolutions.length == 0) {
+            resolutions = new VideoModeSet[]{VideoModeSet.getDummy()};
+        }
 
         var videoMode = config.videoMode;
         var videoModeSet = VideoModeManager.getVideoModeSet(videoMode);
@@ -91,6 +98,10 @@ public abstract class Options {
         if (videoModeSet == null) {
             videoModeSet = resolutions[resolutions.length - 1];
             videoMode = videoModeSet.getVideoMode();
+            config.videoMode = videoMode;
+        } else if (!videoModeSet.hasRefreshRate(videoMode.refreshRate)) {
+            videoMode = videoModeSet.getVideoMode();
+            config.videoMode = videoMode;
         }
 
         VideoModeManager.selectedVideoMode = videoMode;
@@ -118,7 +129,7 @@ public abstract class Options {
                     VideoModeManager.selectedVideoMode.refreshRate = value;
                     VideoModeManager.applySelectedVideoMode();
 
-                    if (!Platform.isMacOS() && mcOptions.fullscreen().get()) {
+                    if (!Platform.isMacOS() && (mcOptions.fullscreen().get() || config.windowMode == WindowMode.EXCLUSIVE_FULLSCREEN.mode)) {
                         fullscreenDirty = true;
                     }
                 },
@@ -133,7 +144,7 @@ public abstract class Options {
                     VideoModeManager.selectedVideoMode = value.getVideoMode(refreshRateOption.getNewValue());
                     VideoModeManager.applySelectedVideoMode();
 
-                    if (!Platform.isMacOS() && mcOptions.fullscreen().get()) {
+                    if (!Platform.isMacOS() && (mcOptions.fullscreen().get() || config.windowMode == WindowMode.EXCLUSIVE_FULLSCREEN.mode)) {
                         fullscreenDirty = true;
                     }
                 },
@@ -228,32 +239,32 @@ public abstract class Options {
         // Dedicated Latency block
         int maxSwapChainImages = Platform.isMacOS() ? 3 : 6;
         List<Option<?>> latencyOptions = new ArrayList<>();
+        var presentModeOption = new CyclingOption<>(Component.translatable("voolkan.options.presentMode"),
+                SwapChain.getSupportedPresentModes(),
+                value -> {
+                    String nextId = value.configId();
+                    if (!nextId.equals(config.presentMode)) {
+                        config.presentMode = nextId;
+                        config.adaptiveVsync = (value == PresentModeOption.FIFO_RELAXED);
+                        Renderer.scheduleSwapChainUpdate();
+                    }
+                },
+                () -> {
+                    PresentModeOption current = PresentModeOption.fromConfig(config.presentMode);
+                    return SwapChain.isPresentModeSupported(current) ? current : PresentModeOption.AUTO;
+                })
+                .setTranslator(PresentModeOption::displayName)
+                .setTooltip(v -> Component.translatable("voolkan.options.presentMode.tooltip"));
         var vsyncOption = new SwitchOption(Component.translatable("options.vsync"),
                 value -> {
                     mcOptions.enableVsync().set(value);
                     window.updateVsync(value);
                 },
-                () -> mcOptions.enableVsync().get());
+                () -> mcOptions.enableVsync().get())
+                .setActivationFn(() -> presentModeOption.getNewValue() == PresentModeOption.AUTO);
+        presentModeOption.setOnChange(vsyncOption::updateActiveState);
+        latencyOptions.add(presentModeOption);
         latencyOptions.add(vsyncOption);
-        if (SwapChain.isAdaptiveVsyncSupported()) {
-            var adaptiveVsyncOption = new SwitchOption(Component.translatable("voolkan.options.adaptiveVsync"),
-                    value -> {
-                        if (config.adaptiveVsync != value) {
-                            config.adaptiveVsync = value;
-                            SwapChain swapChain = Renderer.getInstance() != null
-                                    ? Renderer.getInstance().getSwapChain()
-                                    : null;
-                            if (mcOptions.enableVsync().get() || (swapChain != null && swapChain.isVsync())) {
-                                Renderer.scheduleSwapChainUpdate();
-                            }
-                        }
-                    },
-                    () -> config.adaptiveVsync)
-                    .setTooltip(v -> Component.translatable("voolkan.options.adaptiveVsync.tooltip"))
-                    .setActivationFn(() -> Boolean.TRUE.equals(vsyncOption.getNewValue()));
-            vsyncOption.setOnChange(adaptiveVsyncOption::updateActiveState);
-            latencyOptions.add(adaptiveVsyncOption);
-        }
         latencyOptions.add(new RangeOption(Component.translatable("options.framerateLimit"),
                 10, 260, 10,
                 value -> Component.nullToEmpty(value == 260
@@ -277,6 +288,22 @@ public abstract class Options {
                 value -> config.backgroundFps = value,
                 () -> config.backgroundFps)
                 .setTooltip(v -> Component.translatable("voolkan.options.backgroundFps.tooltip")));
+        latencyOptions.add(new SwitchOption(Component.translatable("voolkan.options.pauseOnMinimize"),
+                v -> {
+                    config.pauseOnMinimize = v;
+                    QolState.sync(config);
+                },
+                () -> config.pauseOnMinimize)
+                .setTooltip(v -> Component.translatable("voolkan.options.pauseOnMinimize.tooltip")));
+        latencyOptions.add(new RangeOption(Component.translatable("voolkan.options.backgroundVolume"),
+                0, 100, 5,
+                value -> Component.literal(value + "%"),
+                value -> {
+                    config.backgroundVolume = value;
+                    QolState.sync(config);
+                },
+                () -> Mth.clamp(config.backgroundVolume, 0, 100))
+                .setTooltip(v -> Component.translatable("voolkan.options.backgroundVolume.tooltip")));
         if (PowerSources.get().isSupported()) {
             latencyOptions.add(new RangeOption(Component.translatable("voolkan.options.batteryFps"),
                     0, 120, 10,
@@ -601,6 +628,30 @@ public abstract class Options {
     }
 
     public static OptionBlock[] getOtherOpts() {
+        var miniHudOption = new SwitchOption(Component.translatable("voolkan.options.miniHud"),
+                v -> {
+                    config.miniHud = v;
+                    QolState.sync(config);
+                },
+                () -> config.miniHud)
+                .setTooltip(v -> Component.translatable("voolkan.options.miniHud.tooltip"));
+        var miniHudCornerOption = new CyclingOption<>(Component.translatable("voolkan.options.miniHudCorner"),
+                new Integer[]{0, 1, 2, 3},
+                value -> {
+                    config.miniHudCorner = value;
+                    QolState.sync(config);
+                },
+                () -> Mth.clamp(config.miniHudCorner, 0, 3))
+                .setTranslator(v -> Component.translatable(switch (v) {
+                    case 1 -> "voolkan.options.miniHudCorner.topRight";
+                    case 2 -> "voolkan.options.miniHudCorner.bottomLeft";
+                    case 3 -> "voolkan.options.miniHudCorner.bottomRight";
+                    default -> "voolkan.options.miniHudCorner.topLeft";
+                }))
+                .setTooltip(v -> Component.translatable("voolkan.options.miniHudCorner.tooltip"))
+                .setActivationFn(() -> Boolean.TRUE.equals(miniHudOption.getNewValue()));
+        miniHudOption.setOnChange(miniHudCornerOption::updateActiveState);
+
         return new OptionBlock[]{
                 new OptionBlock(Component.translatable("voolkan.options.block.engine").getString(), new Option<?>[]{
                         new RangeOption(Component.translatable("vulkanmod.options.builderThreads"),
@@ -619,7 +670,9 @@ public abstract class Options {
                         new SwitchOption(Component.translatable("voolkan.options.showFrameTimeF3"),
                                 v -> config.showFrameTimeF3 = v,
                                 () -> config.showFrameTimeF3)
-                                .setTooltip(v -> Component.translatable("voolkan.options.showFrameTimeF3.tooltip"))
+                                .setTooltip(v -> Component.translatable("voolkan.options.showFrameTimeF3.tooltip")),
+                        miniHudOption,
+                        miniHudCornerOption
                 }),
                 new OptionBlock(Component.translatable("voolkan.options.block.system").getString(), new Option<?>[]{
                         new SwitchOption(Component.translatable("vulkanmod.options.wayland"),

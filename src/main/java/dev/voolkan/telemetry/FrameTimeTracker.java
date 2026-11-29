@@ -27,6 +27,7 @@ public final class FrameTimeTracker {
     private static int sampleCount = 0;
     private static long lastRefreshNs = 0L;
     private static String cachedLine = "";
+    private static String cachedCompactLine = "";
 
     private FrameTimeTracker() {
     }
@@ -49,6 +50,8 @@ public final class FrameTimeTracker {
         sampleCount = 0;
         lastRefreshNs = 0L;
         cachedLine = "";
+        cachedCompactLine = "";
+        MiniHudOverlay.reset();
     }
 
     /**
@@ -56,14 +59,32 @@ public final class FrameTimeTracker {
      * Returns an empty string until enough samples have been collected.
      */
     public static String getFormattedLine() {
+        if (!refreshIfNeeded()) {
+            return "";
+        }
+        return cachedLine;
+    }
+
+    /**
+     * Returns the cached compact Mini-HUD line (FPS / avg ms / 1% low), sharing the 500 ms
+     * refresh cadence with {@link #getFormattedLine()} (zero allocations in steady state).
+     */
+    public static String getCompactLine() {
+        if (!refreshIfNeeded()) {
+            return "";
+        }
+        return cachedCompactLine;
+    }
+
+    private static boolean refreshIfNeeded() {
         int count = sampleCount;
         if (count < MIN_SAMPLES_FOR_STATS) {
-            return "";
+            return false;
         }
 
         long now = System.nanoTime();
         if (!cachedLine.isEmpty() && now - lastRefreshNs < REFRESH_INTERVAL_NS) {
-            return cachedLine;
+            return true;
         }
 
         long sumNs = 0L;
@@ -95,7 +116,12 @@ public final class FrameTimeTracker {
                 "Frame: %.0f fps (%.1f ms) | 1%% low: %.0f fps (p99 %.1f ms)",
                 avgFps, avgMs, onePctLowFps, p99Ms
         );
+        cachedCompactLine = String.format(
+                Locale.ROOT,
+                "%.0f fps | %.1f ms | 1%% %.0f",
+                avgFps, avgMs, onePctLowFps
+        );
         lastRefreshNs = now;
-        return cachedLine;
+        return true;
     }
 }

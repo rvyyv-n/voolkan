@@ -90,6 +90,8 @@
     "screen.OptionsScreenM",
     "screen.LevelLoadingScreenM",
 
+    "sound.SoundEngineMixin",
+
     "texture.SpriteContentsAnimatedTextureM",
     "texture.TextureAtlasSpriteMixin",
     "texture.image.NativeImageAccessor",

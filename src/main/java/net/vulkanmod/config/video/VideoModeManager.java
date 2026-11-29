@@ -1,5 +1,12 @@
 package net.vulkanmod.config.video;
 
+/*
+ * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
+ * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
+ * prefer the selected monitor for video-mode fallbacks, deduplicate resolutions
+ * across bit depths, and read the live OS video mode for windowed fullscreen.
+ */
+
 import com.mojang.blaze3d.platform.Monitor;
 import com.mojang.blaze3d.platform.Window;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -9,8 +16,9 @@ import net.vulkanmod.config.Config;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWVidMode;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static java.lang.Math.clamp;
 import static org.lwjgl.glfw.GLFW.*;
@@ -51,15 +59,29 @@ public abstract class VideoModeManager {
     }
 
     public static VideoModeSet getFirstAvailable() {
-        var videoModeSets = monitorToVideoModeSets.get(glfwGetPrimaryMonitor());
+        VideoModeSet[] videoModeSets = selectedMonitor != 0L
+                ? monitorToVideoModeSets.get(selectedMonitor)
+                : null;
+        if (videoModeSets == null || videoModeSets.length == 0) {
+            videoModeSets = monitorToVideoModeSets.get(glfwGetPrimaryMonitor());
+        }
 
-        if (videoModeSets != null)
+        if (videoModeSets != null && videoModeSets.length > 0)
             return videoModeSets[videoModeSets.length - 1];
         else
             return null;
     }
 
     public static VideoModeSet.VideoMode getOsVideoMode() {
+        if (selectedMonitor != 0L) {
+            GLFWVidMode vidMode = GLFW.glfwGetVideoMode(selectedMonitor);
+            if (vidMode != null) {
+                VideoModeSet.VideoMode current = new VideoModeSet.VideoMode(
+                        vidMode.width(), vidMode.height(), vidMode.redBits(), vidMode.refreshRate());
+                osVideoModes.put(selectedMonitor, current);
+                return current;
+            }
+        }
         return osVideoModes.get(selectedMonitor);
     }
 
@@ -74,42 +96,54 @@ public abstract class VideoModeManager {
 
     public static VideoModeSet[] getVideoResolutions(long monitor) {
         GLFWVidMode.Buffer buffer = GLFW.glfwGetVideoModes(monitor);
+        if (buffer == null) {
+            return new VideoModeSet[0];
+        }
 
-        List<VideoModeSet> videoModeSets = new ArrayList<>();
-
-        int currWidth = 0, currHeight = 0, currBitDepth = 0;
-        VideoModeSet videoModeSet = null;
+        Map<Long, VideoModeSet> byResolution = new LinkedHashMap<>();
 
         for (int i = 0; i < buffer.limit(); i++) {
             buffer.position(i);
             int bitDepth = buffer.redBits();
-            if (buffer.redBits() < 8 || buffer.greenBits() != bitDepth || buffer.blueBits() != bitDepth)
+            if (bitDepth < 8 || buffer.greenBits() != bitDepth || buffer.blueBits() != bitDepth)
                 continue;
 
             int width = buffer.width();
             int height = buffer.height();
             int refreshRate = buffer.refreshRate();
 
-            if (currWidth != width || currHeight != height || currBitDepth != bitDepth) {
-                currWidth = width;
-                currHeight = height;
-                currBitDepth = bitDepth;
-
-                videoModeSet = new VideoModeSet(currWidth, currHeight, currBitDepth);
-                videoModeSets.add(videoModeSet);
+            long key = (((long) width) << 32) | (height & 0xFFFFFFFFL);
+            VideoModeSet existing = byResolution.get(key);
+            if (existing == null) {
+                existing = new VideoModeSet(width, height, bitDepth);
+                byResolution.put(key, existing);
+            } else if (bitDepth > existing.bitDepth) {
+                // Keep the higher bit depth while preserving already-collected refresh rates.
+                VideoModeSet upgraded = new VideoModeSet(width, height, bitDepth);
+                for (int r : existing.getRefreshRates()) {
+                    upgraded.addRefreshRate(r);
+                }
+                byResolution.put(key, upgraded);
+                existing = upgraded;
             }
 
-            videoModeSet.addRefreshRate(refreshRate);
+            if (!existing.hasRefreshRate(refreshRate)) {
+                existing.addRefreshRate(refreshRate);
+            }
         }
 
-        VideoModeSet[] arr = new VideoModeSet[videoModeSets.size()];
-        videoModeSets.toArray(arr);
+        for (VideoModeSet set : byResolution.values()) {
+            Collections.sort(set.getRefreshRates());
+        }
 
-        return arr;
+        return byResolution.values().toArray(new VideoModeSet[0]);
     }
 
     public static VideoModeSet getVideoModeSet(VideoModeSet.VideoMode videoMode) {
         var videoModeSets = monitorToVideoModeSets.get(selectedMonitor);
+        if (videoModeSets == null || videoMode == null) {
+            return null;
+        }
         for (var set : videoModeSets) {
             if (set.width == videoMode.width && set.height == videoMode.height)
                 return set;
@@ -119,7 +153,8 @@ public abstract class VideoModeManager {
     }
 
     public static void selectBestMonitor(Window window) {
-        selectedMonitor = findBestMonitor(window).getMonitor();
+        Monitor best = findBestMonitor(window);
+        selectedMonitor = best != null ? best.getMonitor() : 0L;
 
         if (selectedMonitor == 0L) {
             // Fallback to primary in case of null handle
@@ -129,10 +164,12 @@ public abstract class VideoModeManager {
 
     public static void checkConfigVideoMode(Config config) {
         var videoMode = config.videoMode;
-        if (videoMode.width <= 0 || videoMode.height <= 0 || videoMode.refreshRate <= 0) {
-            videoMode = getFirstAvailable().getVideoMode();
-            config.videoMode = videoMode;
-            config.write();
+        if (videoMode == null || videoMode.width <= 0 || videoMode.height <= 0 || videoMode.refreshRate <= 0) {
+            VideoModeSet fallback = getFirstAvailable();
+            if (fallback != null) {
+                config.videoMode = fallback.getVideoMode();
+                config.write();
+            }
         }
     }
 

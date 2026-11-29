@@ -80,9 +80,13 @@ public final class DiagnosticsReport {
         }
         SwapChain swapChain = Renderer.getInstance() != null ? Renderer.getInstance().getSwapChain() : null;
         if (swapChain != null) {
+            StringJoiner modeJoiner = new StringJoiner(", ");
+            for (var opt : SwapChain.getSupportedPresentModes()) {
+                modeJoiner.add(opt.configId());
+            }
             sb.append("Active present mode: ").append(StartupLog.presentModeName(swapChain.getActivePresentMode()))
               .append(", vsync=").append(swapChain.isVsync())
-              .append(", adaptiveVsyncSupported=").append(SwapChain.isAdaptiveVsyncSupported())
+              .append(", supportedModes=[").append(modeJoiner).append(']')
               .append('\n');
         }
 
@@ -113,8 +117,10 @@ public final class DiagnosticsReport {
             sb.append("  frameQueueSize=").append(cfg.frameQueueSize)
               .append(", lowLatency=").append(cfg.lowLatency)
               .append(", swapChainImages=").append(cfg.swapChainImages)
-              .append(", adaptiveVsync=").append(cfg.adaptiveVsync)
+              .append(", presentMode=").append(cfg.presentMode)
               .append(", backgroundFps=").append(cfg.backgroundFps)
+              .append(", pauseOnMinimize=").append(cfg.pauseOnMinimize)
+              .append(", backgroundVolume=").append(cfg.backgroundVolume)
               .append(", batteryFps=").append(cfg.batteryFps).append('\n');
             sb.append("  advCulling=").append(cfg.advCulling)
               .append(", entityCulling=").append(cfg.entityCulling)
@@ -126,6 +132,8 @@ public final class DiagnosticsReport {
               .append(", blockEntityDistance=").append(cfg.blockEntityDistance)
               .append(", maxParticles=").append(cfg.maxParticles)
               .append(", showFrameTimeF3=").append(cfg.showFrameTimeF3)
+              .append(", miniHud=").append(cfg.miniHud)
+              .append(", miniHudCorner=").append(cfg.miniHudCorner)
               .append(", builderThreads=").append(cfg.builderThreads)
               .append(", textureAnimations=").append(cfg.textureAnimations).append('\n');
             sb.append("  disallowFSE=").append(cfg.disallowFullscreenExclusive)
