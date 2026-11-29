@@ -1,6 +1,6 @@
 # Modrinth listing
 
-Mirrors the live Modrinth project configuration and Markdown description for `voolkan` (`1.5.0+1.21.11`, queued for public review).
+Mirrors the live Modrinth project configuration and Markdown description for `voolkan` (`1.6.0+1.21.11`).
 
 ## Project fields
 
@@ -20,7 +20,7 @@ Mirrors the live Modrinth project configuration and Markdown description for `vo
 | Icon | `icon.png` in the repo root |
 | Featured gallery banner | `docs/gallery/voolkan-banner.png` (regenerable via `python tools/build-banner.py`) |
 | Target visibility | Public (`requested_status: approved`) |
-| Featured release | `1.5.0+1.21.11` (`voolkan-1.5.0+1.21.11.jar`) |
+| Featured release | `1.6.0+1.21.11` (`voolkan-1.6.0+1.21.11.jar`) |
 | Version relations | Incompatible: VulkanMod, Sodium, Iris, Cubes Without Borders, Borderless Mining. Optional: Not Enough Vulkan. |
 
 ## Description (Markdown)
@@ -56,14 +56,15 @@ voolkan is not affiliated with or endorsed by the VulkanMod authors, Mojang, Mic
 
 ---
 
-## Key Features (v1.5)
+## Key Features (v1.6)
 
 - **Legacy & Modern Vulkan Paths:** Automatic `VkRenderPass` fallback on older GPUs plus core engine optimizations (Early-Z depth pre-pass, descriptor/state caching, shared section slab, BAR streaming buffers, and hardware texture blits).
 - **Apple Silicon / MoltenVK Tuning:** Verified on an M3 MacBook Air (75-mod pack, 16-chunk view distance, VSync OFF) at **180 FPS** full 2× Retina (`2940×1846`) and **250 FPS** with live **Reduce Resolution** ON (`1470×923`), with zero crashes or Vulkan errors.
-- **Latency & Frame Pacing Controls:** Dedicated **Latency** group in Video Settings with precise frame limiting, Adaptive VSync (`FIFO_RELAXED` where supported), configurable render queue and swapchain images, background and battery FPS caps, and **Performance / Balanced / Quality / Battery / Competitive** presets.
-- **Scalability & Burst Control:** World Resolution scaling (50–100% while keeping HUD, F3, and menus crisp), configurable per-frame chunk upload budget (player block edits bypass the cap), per-frame particle limit, and separate block-entity render distance.
-- **Fast Loads & Built-in Diagnostics:** On-disk SPIR-V shader and pipeline caches, world-load pipeline warm-up with progress indicator, F3 VRAM + rolling average / 1% low frame-time stats, one-click privacy-sanitized **Copy Diagnostics**, and plain-English startup failure dialogs.
-- **Overhauled Settings UI:** Multi-word search across tabs, sections, options, tooltips, and values, plus per-option and per-page reset to platform-aware defaults.
+- **Present Modes, Latency & Dynamic FPS+:** Unified **Present Mode** selector (`Auto`, `Immediate`, `Mailbox`, `FIFO`, `FIFO Relaxed`), precise frame limiting, configurable render queue and swapchain images, background/battery FPS caps, **Minimized Render Pause**, **Background Audio Dimming**, compact **Mini-HUD** (FPS / avg ms / 1% low / VRAM), and **Performance / Balanced / Quality / Battery / Competitive** presets.
+- **Visual Clarity, Camera & Overlays:** Lightmap-bypass **Fullbright**, server-fair **Granular Fog** (preserves Blindness/Darkness), **Clear Void**, **Menu Background Blur** skip, **Smooth Zoom**, **Hand-Only View Bobbing**, **Low Fire / Low Shield**, and overlay toggles.
+- **Particles, Culling, Models & Async Screenshots:** Pre-spawn particle filters, particle frustum culling, native **Cull Leaves**, detail toggles, decorative entity distance cutoff, bake-time 2D item model hairline-gap fix, and frame-fenced **Async Screenshots** with native OS clipboard copy.
+- **Fast Reloads & Built-in Diagnostics:** **No-Overlay Pack Reload**, **Fadeless**, **Fast Language Reload**, **Force Close Loading Screen**, **Async Pack Scan**, on-disk SPIR-V shader/pipeline caches, world-load pipeline warm-up, F3 VRAM + rolling average / 1% low frame-time stats, one-click privacy-sanitized **Copy Diagnostics**, and plain-English startup failure dialogs.
+- **Settings UI v2:** Five organized tabs (**Video**, **Graphics**, **Performance**, **Visuals & QoL**, **System**) with collapsible groups, live active-override summaries, mod-alias search, modified-from-default indicators, and per-option / per-page reset to platform-aware defaults.
 
 ---
 
