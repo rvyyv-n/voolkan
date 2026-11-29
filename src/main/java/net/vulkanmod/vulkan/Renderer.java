@@ -7,12 +7,14 @@ package net.vulkanmod.vulkan;
  * frame queue of 1, low-latency wait on the previous frame's fence, swapchain image-count option;
  * submission serials so GPU fences can wait for the frame that holds the work recorded when they were created;
  * reset world-scale mode at frame start; clamp scissor rectangles safely to framebuffer bounds;
- * track swapchain imageAvailable semaphore consumption across mid-frame flushes and bind lazy tile-GPU pass on clearAttachments.
+ * track swapchain imageAvailable semaphore consumption across mid-frame flushes and bind lazy tile-GPU pass on clearAttachments;
+ * add offscreen-only frame submission path during Dynamic FPS+ Minimized Render Pause without acquiring or presenting the swapchain.
  */
 
 import com.mojang.blaze3d.opengl.GlStateManager;
 import dev.voolkan.compat.MacPerfOpts;
 import dev.voolkan.compat.TileGpuOpts;
+import dev.voolkan.latency.DynamicFpsController;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.minecraft.client.Minecraft;
@@ -150,6 +152,7 @@ public class Renderer {
     private static int lastReset = -1;
     private VkCommandBuffer currentCmdBuffer;
     private boolean recordingCmds = false;
+    private boolean offscreenOnlyFrame = false;
     private boolean imageAvailableConsumed = false;
     private boolean swapChainAcquireAttempted = false;
     int recursion = 0;
@@ -399,6 +402,7 @@ public class Renderer {
 
         currentCmdBuffer = mainCommandBuffers.get(currentFrame);
         vkResetCommandBuffer(currentCmdBuffer, 0);
+        this.offscreenOnlyFrame = false;
         this.swapChainAcquireAttempted = false;
         this.swapChain.setAcquired(false);
         this.imageAvailableConsumed = false;
@@ -412,6 +416,78 @@ public class Renderer {
         }
 
         p.pop();
+    }
+
+    /**
+     * Starts a minimal offscreen-only recording frame while Minimized Render Pause is active
+     * (e.g. for resource-reload atlas baking), bypassing chunk uploads and swapchain acquire/present.
+     */
+    private void beginOffscreenFrame() {
+        this.recursion++;
+
+        if (this.recursion > 1) {
+            this.endFrame();
+        }
+
+        vkWaitForFences(device, inFlightFences[currentFrame], true, VUtil.UINT64_MAX);
+
+        // Drain any standalone paused uploads synchronously before reclaiming frame-slot staging buffers.
+        drainPendingStandaloneUploads();
+
+        MemoryManager.getInstance().initFrame(currentFrame);
+        mainPass.resetWorld();
+        drawer.setCurrentFrame(currentFrame);
+        Vulkan.getStagingBuffers().beginFrame(currentFrame);
+        drawer.resetBuffers(currentFrame);
+        resetDescriptors();
+
+        currentCmdBuffer = mainCommandBuffers.get(currentFrame);
+        vkResetCommandBuffer(currentCmdBuffer, 0);
+        this.offscreenOnlyFrame = true;
+        this.swapChainAcquireAttempted = true;
+        this.swapChain.setAcquired(false);
+        this.imageAvailableConsumed = false;
+
+        try (MemoryStack stack = stackPush()) {
+            this.beginOffscreenCommandBuffer(stack);
+        }
+    }
+
+    private void beginOffscreenCommandBuffer(MemoryStack stack) {
+        VkCommandBufferBeginInfo beginInfo = VkCommandBufferBeginInfo.calloc(stack);
+        beginInfo.sType(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+        beginInfo.flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
+
+        int vkResult = vkBeginCommandBuffer(currentCmdBuffer, beginInfo);
+        if (vkResult != VK_SUCCESS) {
+            throw new RuntimeException("Failed to begin offscreen command buffer: %s".formatted(VkResult.decode(vkResult)));
+        }
+
+        recordingCmds = true;
+        invalidateCmdState();
+        resetDynamicState(currentCmdBuffer);
+    }
+
+    /**
+     * Submits and fences any standalone image or transfer uploads queued outside an active frame so
+     * temporary staging buffers scheduled for frame-slot retirement cannot be freed while in flight.
+     */
+    public void drainPendingStandaloneUploads() {
+        boolean submitted = false;
+        if (transferCbs != null && currentFrame < transferCbs.size()) {
+            var transferCb = transferCbs.get(currentFrame);
+            if (transferCb != null && transferCb.isRecording()) {
+                submitTransferCbSync();
+                submitted = true;
+            }
+        }
+        if (ImageUploadHelper.INSTANCE.getCommandBuffer() != null) {
+            ImageUploadHelper.INSTANCE.submitCommands(false);
+            submitted = true;
+        }
+        if (submitted) {
+            waitFences();
+        }
     }
 
     private void acquireSwapChainImage(MemoryStack stack) {
@@ -480,12 +556,24 @@ public class Renderer {
         Profiler p = Profiler.getMainProfiler();
         p.push("End_rendering");
 
-        mainPass.end(currentCmdBuffer);
+        if (this.offscreenOnlyFrame) {
+            this.endRenderPass(currentCmdBuffer);
+            if (MacPerfOpts.inlineImageUploads()) {
+                ImageUploadHelper.INSTANCE.flushInlineTransitions(currentCmdBuffer);
+            }
+            int result = vkEndCommandBuffer(currentCmdBuffer);
+            if (result != VK_SUCCESS) {
+                throw new RuntimeException("Failed to end offscreen command buffer: " + result);
+            }
+        } else {
+            mainPass.end(currentCmdBuffer);
+        }
 
         submitUploads();
         waitFences();
 
         submitFrame();
+        this.offscreenOnlyFrame = false;
         recordingCmds = false;
         this.boundRenderPass = null;
         this.boundFramebuffer = null;
@@ -668,7 +756,11 @@ public class Renderer {
             }
             Vulkan.getStagingBuffer().reset();
 
-            this.beginMainRenderPass(stack);
+            if (this.offscreenOnlyFrame) {
+                this.beginOffscreenCommandBuffer(stack);
+            } else {
+                this.beginMainRenderPass(stack);
+            }
         }
     }
 
@@ -761,9 +853,20 @@ public class Renderer {
 
     public boolean beginRenderPass(RenderPass renderPass, Framebuffer framebuffer) {
         if (!recordingCmds) {
-            this.beginFrame();
+            if (DynamicFpsController.isRenderPaused()) {
+                if (framebuffer == this.swapChain) {
+                    return false;
+                }
+                this.beginOffscreenFrame();
+            } else {
+                this.beginFrame();
+            }
 
             recordingCmds = true;
+        }
+
+        if (this.offscreenOnlyFrame && framebuffer == this.swapChain) {
+            return false;
         }
 
         if (MacPerfOpts.lateAcquire() && framebuffer == this.swapChain) {

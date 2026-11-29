@@ -249,10 +249,7 @@ public abstract class Options {
                         Renderer.scheduleSwapChainUpdate();
                     }
                 },
-                () -> {
-                    PresentModeOption current = PresentModeOption.fromConfig(config.presentMode);
-                    return SwapChain.isPresentModeSupported(current) ? current : PresentModeOption.AUTO;
-                })
+                () -> SwapChain.resolveConfiguredPresentMode(config.presentMode))
                 .setTranslator(PresentModeOption::displayName)
                 .setTooltip(v -> Component.translatable("voolkan.options.presentMode.tooltip"));
         var vsyncOption = new SwitchOption(Component.translatable("options.vsync"),

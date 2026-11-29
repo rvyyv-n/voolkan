@@ -33,17 +33,31 @@ public class SoundEngineMixin {
     private SoundEngineExecutor executor;
 
     @Unique
-    private float voolkan$appliedListenerGain = 1.0f;
+    private volatile float voolkan$appliedListenerGain = 1.0f;
+
+    @Unique
+    private float voolkan$queuedListenerGain = 1.0f;
 
     @Inject(method = "loadLibrary", at = @At("RETURN"))
     private void voolkan$onLoadLibrary(CallbackInfo ci) {
         this.voolkan$appliedListenerGain = -1.0f;
+        this.voolkan$queuedListenerGain = -1.0f;
+        this.voolkan$syncBackgroundGain();
+    }
+
+    @Inject(method = "stopAll", at = @At("RETURN"))
+    private void voolkan$onStopAll(CallbackInfo ci) {
+        // stopAll() flushes and restarts SoundEngineExecutor while keeping the OpenAL context alive;
+        // invalidate cached gain so any dropped focus-change update is re-applied immediately.
+        this.voolkan$appliedListenerGain = -1.0f;
+        this.voolkan$queuedListenerGain = -1.0f;
         this.voolkan$syncBackgroundGain();
     }
 
     @Inject(method = "destroy", at = @At("HEAD"))
     private void voolkan$onDestroy(CallbackInfo ci) {
         this.voolkan$appliedListenerGain = 1.0f;
+        this.voolkan$queuedListenerGain = 1.0f;
     }
 
     @Inject(method = "tick(Z)V", at = @At("HEAD"))
@@ -62,13 +76,14 @@ public class SoundEngineMixin {
             return;
         }
         float target = DynamicFpsController.desiredListenerGain(Minecraft.getInstance());
-        if (Float.compare(target, this.voolkan$appliedListenerGain) == 0) {
+        if (Float.compare(target, this.voolkan$queuedListenerGain) == 0) {
             return;
         }
-        this.voolkan$appliedListenerGain = target;
+        this.voolkan$queuedListenerGain = target;
         this.executor.execute(() -> {
             if (this.loaded) {
                 AL10.alListenerf(AL10.AL_GAIN, target);
+                this.voolkan$appliedListenerGain = target;
             }
         });
     }

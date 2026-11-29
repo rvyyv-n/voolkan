@@ -76,6 +76,22 @@ public class MinecraftMixin {
         gameRenderer.render(deltaTracker, renderLevel);
     }
 
+    @Redirect(method = "runTick", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/TracyFrameCapture;upload()V"))
+    private void guardTracyUpload(TracyFrameCapture instance) {
+        if (DynamicFpsController.isRenderPaused()) {
+            return;
+        }
+        instance.upload();
+    }
+
+    @Redirect(method = "runTick", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/TracyFrameCapture;capture(Lcom/mojang/blaze3d/pipeline/RenderTarget;)V"))
+    private void guardTracyCapture(TracyFrameCapture instance, RenderTarget target) {
+        if (DynamicFpsController.isRenderPaused()) {
+            return;
+        }
+        instance.capture(target);
+    }
+
     @Redirect(method = "runTick", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/Window;updateDisplay(Lcom/mojang/blaze3d/TracyFrameCapture;)V"))
     private void guardUpdateDisplay(Window window, @Nullable TracyFrameCapture tracyFrameCapture) {
         if (DynamicFpsController.isRenderPaused()) {

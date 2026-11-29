@@ -118,17 +118,29 @@ public class Config {
         if (Files.exists(path)) {
             try (FileReader fileReader = new FileReader(path.toFile())) {
                 JsonElement root = JsonParser.parseReader(fileReader);
+                boolean hasPresentMode = false;
+                boolean hadMalformedPresentMode = false;
+                if (root != null && root.isJsonObject()) {
+                    var obj = root.getAsJsonObject();
+                    if (obj.has("presentMode")) {
+                        JsonElement pm = obj.get("presentMode");
+                        if (pm != null && pm.isJsonPrimitive() && pm.getAsJsonPrimitive().isString()) {
+                            hasPresentMode = true;
+                        } else {
+                            // Strip non-string presentMode (null/object/array/number) before binding so
+                            // Gson cannot throw JsonSyntaxException and postLoadMigrate normalizes it cleanly.
+                            obj.remove("presentMode");
+                            hadMalformedPresentMode = pm != null && !pm.isJsonNull();
+                        }
+                    }
+                }
                 config = GSON.fromJson(root, Config.class);
                 if (config == null) {
                     config = new Config();
                     config.applyPlatformDefaults();
                     config.write();
                 } else {
-                    boolean hasPresentMode = root != null
-                            && root.isJsonObject()
-                            && root.getAsJsonObject().has("presentMode")
-                            && !root.getAsJsonObject().get("presentMode").isJsonNull();
-                    config.postLoadMigrate(hasPresentMode);
+                    config.postLoadMigrate(hasPresentMode, hadMalformedPresentMode);
                 }
             } catch (IOException exception) {
                 throw new RuntimeException(exception.getMessage());
@@ -143,16 +155,17 @@ public class Config {
         return config;
     }
 
-    private void postLoadMigrate(boolean hasPresentMode) {
-        boolean dirty = false;
+    private void postLoadMigrate(boolean hasPresentMode, boolean hadMalformedPresentMode) {
+        boolean dirty = hadMalformedPresentMode;
 
         if (!hasPresentMode) {
-            if (this.adaptiveVsync) {
+            if (!hadMalformedPresentMode && this.adaptiveVsync) {
                 // Defer final decision until vanilla VSync state is applied via Vulkan.setVsync().
                 this.presentMode = "auto";
                 this.pendingAdaptiveVsyncMigration = true;
             } else {
                 this.presentMode = "auto";
+                this.adaptiveVsync = false;
                 dirty = true;
             }
         } else {

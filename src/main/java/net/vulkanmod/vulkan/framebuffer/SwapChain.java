@@ -139,7 +139,7 @@ public class SwapChain extends Framebuffer {
             this.activePresentMode = presentMode;
             VkExtent2D extent = getExtent(surfaceProperties.capabilities);
 
-            if (extent.width() == 0 && extent.height() == 0) {
+            if (extent.width() <= 0 || extent.height() <= 0) {
                 if (this.swapChainId != VK_NULL_HANDLE) {
                     this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
                     vkDestroySwapchainKHR(device, this.swapChainId, null);
@@ -390,9 +390,15 @@ public class SwapChain extends Framebuffer {
     private int getPresentMode(IntBuffer availablePresentModes) {
         updateSupportedPresentModes(availablePresentModes);
 
-        PresentModeOption configured = PresentModeOption.AUTO;
+        PresentModeOption rawConfigured = PresentModeOption.AUTO;
         if (Initializer.CONFIG != null && !Initializer.CONFIG.isPendingAdaptiveVsyncMigration()) {
-            configured = PresentModeOption.fromConfig(Initializer.CONFIG.presentMode);
+            rawConfigured = PresentModeOption.fromConfig(Initializer.CONFIG.presentMode);
+        }
+
+        PresentModeOption configured = resolveConfiguredPresentMode(rawConfigured);
+        if (rawConfigured != configured) {
+            Initializer.LOGGER.warn("Present mode {} is not supported on this device/platform: falling back to Auto",
+                    getDisplayModeString(rawConfigured.vkMode()));
         }
 
         int requestedMode;
@@ -404,8 +410,6 @@ public class SwapChain extends Framebuffer {
 
         if (isMacOrMoltenVK()
                 && (requestedMode == VK_PRESENT_MODE_MAILBOX_KHR || requestedMode == VK_PRESENT_MODE_FIFO_RELAXED_KHR)) {
-            Initializer.LOGGER.warn("Present mode {} is clamped on macOS/MoltenVK: using FIFO present mode",
-                    getDisplayModeString(requestedMode));
             requestedMode = VK_PRESENT_MODE_FIFO_KHR;
         }
 
@@ -419,6 +423,21 @@ public class SwapChain extends Framebuffer {
 
         Initializer.LOGGER.warn("Requested mode not supported: " + getDisplayModeString(requestedMode) + ": using FIFO present mode");
         return VK_PRESENT_MODE_FIFO_KHR;
+    }
+
+    /**
+     * Resolves a configured present mode against the current device/platform's supported modes,
+     * falling back to {@link PresentModeOption#AUTO} when unsupported so UI and swapchain agree.
+     */
+    public static PresentModeOption resolveConfiguredPresentMode(String rawConfig) {
+        return resolveConfiguredPresentMode(PresentModeOption.fromConfig(rawConfig));
+    }
+
+    public static PresentModeOption resolveConfiguredPresentMode(PresentModeOption configured) {
+        if (configured == null || configured == PresentModeOption.AUTO) {
+            return PresentModeOption.AUTO;
+        }
+        return isPresentModeSupported(configured) ? configured : PresentModeOption.AUTO;
     }
 
     private static void updateSupportedPresentModes(IntBuffer availablePresentModes) {

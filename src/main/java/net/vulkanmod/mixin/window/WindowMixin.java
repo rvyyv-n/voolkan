@@ -210,7 +210,6 @@ public abstract class WindowMixin {
             }
         }
         else if (config.windowMode == WindowMode.WINDOWED_FULLSCREEN.mode) {
-            VideoModeSet.VideoMode videoMode = VideoModeManager.getOsVideoMode();
             Monitor monitor = VideoModeManager.monitors != null
                     ? VideoModeManager.monitors.get(VideoModeManager.selectedMonitor)
                     : null;
@@ -224,6 +223,15 @@ public abstract class WindowMixin {
                 this.windowedHeight = this.height;
             }
 
+            // If switching directly from exclusive fullscreen, detach from the monitor first so the
+            // OS restores the native desktop mode before querying the live video mode dimensions.
+            if (GLFW.glfwGetWindowMonitor(this.handle) != 0L) {
+                int detachW = this.windowedWidth > 0 ? this.windowedWidth : Math.max(1, this.width);
+                int detachH = this.windowedHeight > 0 ? this.windowedHeight : Math.max(1, this.height);
+                GLFW.glfwSetWindowMonitor(this.handle, 0L, monX, monY, detachW, detachH, -1);
+            }
+
+            VideoModeSet.VideoMode videoMode = VideoModeManager.getOsVideoMode();
             int width = videoMode.width;
             int height = videoMode.height;
 

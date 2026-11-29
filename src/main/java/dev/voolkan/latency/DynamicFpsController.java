@@ -43,6 +43,7 @@ public final class DynamicFpsController {
             if (renderPaused) {
                 renderPaused = false;
                 skipNextWakeSample = true;
+                drainRendererUploads();
                 FrameLimiter.reset();
             }
             return false;
@@ -59,6 +60,7 @@ public final class DynamicFpsController {
         if (renderPaused) {
             renderPaused = false;
             skipNextWakeSample = true;
+            drainRendererUploads();
             FrameLimiter.reset();
         }
         return false;
@@ -76,12 +78,24 @@ public final class DynamicFpsController {
      */
     public static void finishPausedTick() {
         Renderer renderer = Renderer.getInstance();
-        if (renderer != null && Renderer.isRecording()) {
-            renderer.endFrame();
+        if (renderer != null) {
+            if (Renderer.isRecording()) {
+                renderer.endFrame();
+            }
+            // Fence and drain any standalone image/transfer uploads queued during the paused tick
+            // so temporary staging buffers scheduled for retirement finish GPU execution before resume.
+            renderer.drainPendingStandaloneUploads();
         }
 
         GLFW.glfwWaitEventsTimeout(MINIMIZED_WAIT_TIMEOUT_SECONDS);
         FrameLimiter.reset();
+    }
+
+    private static void drainRendererUploads() {
+        Renderer renderer = Renderer.getInstance();
+        if (renderer != null) {
+            renderer.drainPendingStandaloneUploads();
+        }
     }
 
     /**
@@ -123,14 +137,18 @@ public final class DynamicFpsController {
             return true;
         }
 
+        if (handle != 0L && isFramebufferZeroExtent(handle)) {
+            return true;
+        }
+
         Renderer renderer = Renderer.getInstance();
         SwapChain swapChain = renderer != null ? renderer.getSwapChain() : null;
         if (swapChain != null && !swapChain.hasImages()) {
-            // Confirm the live framebuffer is still 0x0 before pausing; if it has recovered,
-            // schedule a swapchain recreate and wake immediately so rendering cannot deadlock.
-            if (handle == 0L || isFramebufferZeroExtent(handle)) {
+            if (handle == 0L) {
                 return true;
             }
+            // Live framebuffer has recovered (> 0 in both dimensions): schedule a swapchain recreate
+            // and wake immediately so rendering cannot deadlock on a stale empty swapchain.
             Renderer.scheduleSwapChainUpdate();
         }
 
