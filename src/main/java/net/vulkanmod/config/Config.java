@@ -5,7 +5,8 @@ package net.vulkanmod.config;
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
  * add the renderPath, lowLatency, swapChainImages, pipelineCache, backgroundFps, batteryFps, worldScale, blockEntityDistance,
  * chunkUploadBudget, maxParticles, presentMode (with adaptiveVsync migration), miniHud, miniHudCorner, pauseOnMinimize,
- * backgroundVolume, macNativeFullscreen, and macReduceResolution options, and apply macOS fresh-config defaults.
+ * backgroundVolume, zoomSmooth, zoomFactor, viewBobbingMode, lowFireOffset, lowShieldOffset, overlay clutter toggles,
+ * macNativeFullscreen, and macReduceResolution options, and apply macOS fresh-config defaults.
  */
 
 import com.google.gson.Gson;
@@ -89,6 +90,24 @@ public class Config {
     public boolean clearVoid = false;
     /** Enable menu background blur post-processing (default true / vanilla). */
     public boolean menuBlur = true;
+    /** Smooth exponential transition when zooming in/out (false = instant snap). */
+    public boolean zoomSmooth = true;
+    /** Default zoom FOV divisor when holding the zoom key (2..10, default 4x). */
+    public int zoomFactor = 4;
+    /** View bobbing mode: 0 = FULL (vanilla), 1 = HAND_ONLY, 2 = OFF. */
+    public int viewBobbingMode = 0;
+    /** First-person fire overlay downward Y-offset percentage (0..60; 0 = vanilla). */
+    public int lowFireOffset = 0;
+    /** First-person shield downward Y-offset percentage (0..60; 0 = vanilla). */
+    public int lowShieldOffset = 0;
+    /** Show carved pumpkin head overlay (true = vanilla). */
+    public boolean showPumpkinOverlay = true;
+    /** Show Nether portal swirl HUD overlay (true = vanilla). */
+    public boolean showPortalOverlay = true;
+    /** Show nausea/confusion overlay and camera spin distortion (true = vanilla). */
+    public boolean showNauseaOverlay = true;
+    /** Show fullscreen Totem of Undying activation animation (true = vanilla). */
+    public boolean showTotemAnimation = true;
     /** Excluded from JSON by Modifier.PRIVATE: true when a v1.5 config with adaptiveVsync=true awaits VSync state. */
     private boolean pendingAdaptiveVsyncMigration = false;
     /** Opt out of Windows fullscreen exclusive / independent flip via VK_EXT_full_screen_exclusive (for capture compatibility). */
@@ -210,6 +229,26 @@ public class Config {
         int clampedFogScale = Math.max(50, Math.min(300, this.fogDistanceScale));
         if (clampedFogScale != this.fogDistanceScale) {
             this.fogDistanceScale = clampedFogScale;
+            dirty = true;
+        }
+        int clampedZoomFactor = Math.max(2, Math.min(10, this.zoomFactor));
+        if (clampedZoomFactor != this.zoomFactor) {
+            this.zoomFactor = clampedZoomFactor;
+            dirty = true;
+        }
+        int clampedBobbing = Math.max(0, Math.min(2, this.viewBobbingMode));
+        if (clampedBobbing != this.viewBobbingMode) {
+            this.viewBobbingMode = clampedBobbing;
+            dirty = true;
+        }
+        int clampedLowFire = Math.max(0, Math.min(60, this.lowFireOffset));
+        if (clampedLowFire != this.lowFireOffset) {
+            this.lowFireOffset = clampedLowFire;
+            dirty = true;
+        }
+        int clampedLowShield = Math.max(0, Math.min(60, this.lowShieldOffset));
+        if (clampedLowShield != this.lowShieldOffset) {
+            this.lowShieldOffset = clampedLowShield;
             dirty = true;
         }
 

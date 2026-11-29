@@ -92,6 +92,15 @@
 
     "sound.SoundEngineMixin",
 
+    "qol.ZoomKeyMixin",
+    "qol.CameraZoomMixin",
+    "qol.ZoomMouseMixin",
+    "qol.ViewBobbingMixin",
+    "qol.ScreenEffectMixin",
+    "qol.LowShieldMixin",
+    "qol.OverlayClutterMixin",
+    "qol.NauseaDistortionMixin",
+
     "texture.SpriteContentsAnimatedTextureM",
     "texture.TextureAtlasSpriteMixin",
     "texture.image.NativeImageAccessor",

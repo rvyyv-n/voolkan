@@ -31,6 +31,17 @@ public final class QolState {
     public static boolean clearVoid = false;
     public static boolean menuBlur = true;
 
+    // Pass 20A: Smooth Zoom, View Bobbing, Low Fire/Shield & Overlay Clutter
+    public static boolean zoomSmooth = true;
+    public static int zoomFactor = 4;
+    public static int viewBobbingMode = 0;
+    public static int lowFireOffset = 0;
+    public static int lowShieldOffset = 0;
+    public static boolean showPumpkinOverlay = true;
+    public static boolean showPortalOverlay = true;
+    public static boolean showNauseaOverlay = true;
+    public static boolean showTotemAnimation = true;
+
     private QolState() {
     }
 
@@ -52,6 +63,16 @@ public final class QolState {
             fogDistanceScale = 100;
             clearVoid = false;
             menuBlur = true;
+
+            zoomSmooth = true;
+            zoomFactor = 4;
+            viewBobbingMode = 0;
+            lowFireOffset = 0;
+            lowShieldOffset = 0;
+            showPumpkinOverlay = true;
+            showPortalOverlay = true;
+            showNauseaOverlay = true;
+            showTotemAnimation = true;
             return;
         }
 
@@ -68,5 +89,15 @@ public final class QolState {
         fogDistanceScale = Math.max(50, Math.min(300, config.fogDistanceScale));
         clearVoid = config.clearVoid;
         menuBlur = config.menuBlur;
+
+        zoomSmooth = config.zoomSmooth;
+        zoomFactor = Math.max(2, Math.min(10, config.zoomFactor));
+        viewBobbingMode = Math.max(0, Math.min(2, config.viewBobbingMode));
+        lowFireOffset = Math.max(0, Math.min(60, config.lowFireOffset));
+        lowShieldOffset = Math.max(0, Math.min(60, config.lowShieldOffset));
+        showPumpkinOverlay = config.showPumpkinOverlay;
+        showPortalOverlay = config.showPortalOverlay;
+        showNauseaOverlay = config.showNauseaOverlay;
+        showTotemAnimation = config.showTotemAnimation;
     }
 }

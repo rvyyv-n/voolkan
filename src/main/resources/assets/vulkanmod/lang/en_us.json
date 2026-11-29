@@ -146,8 +146,9 @@
   "voolkan.options.compat.dynamicRendering": "Dynamic Rendering",
   "voolkan.options.compat.swapchainFormat": "Swapchain Format",
 
-  "key.category.voolkan.category": "voolkan",
+  "key.category.voolkan.voolkan": "voolkan",
   "voolkan.key.category": "voolkan",
+  "voolkan.key.zoom": "Zoom",
   "voolkan.key.fullbright": "Toggle Fullbright",
   "voolkan.overlay.fullbright.on": "Fullbright: ON",
   "voolkan.overlay.fullbright.off": "Fullbright: OFF"
