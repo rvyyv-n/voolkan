@@ -574,7 +574,6 @@ public class Renderer {
                 throw new RuntimeException("Failed to end offscreen command buffer: " + result);
             }
         } else {
-            AsyncScreenshotManager.recordDeferredMainCaptures();
             mainPass.end(currentCmdBuffer);
         }
 

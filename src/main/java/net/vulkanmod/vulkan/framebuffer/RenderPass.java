@@ -450,6 +450,11 @@ public class RenderPass {
             return depthAttachmentInfo;
         }
 
+        public Builder dropColorAttachment() {
+            this.colorAttachmentInfo = null;
+            return this;
+        }
+
         public Builder dropDepthAttachment() {
             this.depthAttachmentInfo = null;
             return this;

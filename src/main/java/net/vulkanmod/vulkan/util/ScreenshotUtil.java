@@ -18,8 +18,11 @@ import com.mojang.blaze3d.textures.TextureFormat;
 import dev.voolkan.qol.QolState;
 import dev.voolkan.qol.screenshot.AsyncScreenshotManager;
 import net.minecraft.network.chat.Component;
+import net.vulkanmod.Initializer;
 import net.vulkanmod.render.engine.VkGpuTexture;
+import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.vulkan.VK10;
 
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -44,9 +47,14 @@ public abstract class ScreenshotUtil {
         }
 
         boolean copyToClipboard = QolState.copyScreenshotToClipboard;
-        takeScreenshotSync(renderTarget, downscaleFactor, nativeImage ->
-                AsyncScreenshotManager.submitSaveTask(
-                        nativeImage, gameDirectory, screenshotName, messageConsumer, copyToClipboard));
+        try {
+            takeScreenshotSync(renderTarget, downscaleFactor, nativeImage ->
+                    AsyncScreenshotManager.submitSaveTask(
+                            nativeImage, gameDirectory, screenshotName, messageConsumer, copyToClipboard));
+        } catch (IllegalStateException e) {
+            Initializer.LOGGER.warn("Screenshot capture unavailable: {}", e.getMessage());
+            messageConsumer.accept(Component.translatable("screenshot.failure", e.getMessage()));
+        }
     }
 
     public static void takeScreenshot(RenderTarget renderTarget, int downscaleFactor, Consumer<NativeImage> consumer) {
@@ -64,6 +72,12 @@ public abstract class ScreenshotUtil {
         GpuTexture gpuTexture = renderTarget.getColorTexture();
         if (gpuTexture == null) {
             throw new IllegalStateException("Tried to capture screenshot of an incomplete framebuffer");
+        }
+        if (gpuTexture instanceof VkGpuTexture vkTex) {
+            VulkanImage srcImage = vkTex.getVulkanImage();
+            if (srcImage != null && (srcImage.usage & VK10.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0) {
+                throw new IllegalStateException("Framebuffer image does not support VK_IMAGE_USAGE_TRANSFER_SRC_BIT");
+            }
         }
         if (downscaleFactor <= 0 || width % downscaleFactor != 0 || height % downscaleFactor != 0) {
             throw new IllegalArgumentException("Image size is not divisible by downscale factor");

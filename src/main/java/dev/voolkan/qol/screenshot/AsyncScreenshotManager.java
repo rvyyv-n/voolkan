@@ -19,6 +19,8 @@ import net.vulkanmod.render.engine.VkGpuTexture;
 import net.vulkanmod.render.texture.ImageUploadHelper;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
+import net.vulkanmod.vulkan.framebuffer.Framebuffer;
+import net.vulkanmod.vulkan.framebuffer.RenderPass;
 import net.vulkanmod.vulkan.framebuffer.SwapChain;
 import net.vulkanmod.vulkan.memory.MemoryManager;
 import net.vulkanmod.vulkan.texture.VulkanImage;
@@ -102,7 +104,9 @@ public final class AsyncScreenshotManager {
                                       Consumer<Component> messageConsumer,
                                       boolean copyToClipboard) {
         validateBasicArgs(renderTarget, downscaleFactor);
-        CaptureAction action = CaptureAction.saveToFile(gameDirectory, screenshotName, messageConsumer, copyToClipboard);
+        long ownerHwnd = copyToClipboard ? NativeClipboard.resolveWin32OwnerHwnd() : 0L;
+        CaptureAction action = CaptureAction.saveToFile(
+                gameDirectory, screenshotName, messageConsumer, copyToClipboard, ownerHwnd);
         captureInternal(renderTarget, downscaleFactor, action);
     }
 
@@ -128,20 +132,17 @@ public final class AsyncScreenshotManager {
                                       @Nullable String screenshotName,
                                       Consumer<Component> messageConsumer,
                                       boolean copyToClipboard) {
+        long ownerHwnd = copyToClipboard ? NativeClipboard.resolveWin32OwnerHwnd() : 0L;
         ThreadPoolExecutor executor = getOrCreateWorker();
         PENDING_WORKER_JOBS.incrementAndGet();
+        SaveNativeImageTask task = new SaveNativeImageTask(
+                nativeImage, gameDirectory, screenshotName, messageConsumer, copyToClipboard, ownerHwnd);
         try {
-            executor.execute(() -> {
-                try {
-                    saveNativeImage(nativeImage, gameDirectory, screenshotName, messageConsumer, copyToClipboard);
-                } finally {
-                    PENDING_WORKER_JOBS.decrementAndGet();
-                }
-            });
+            executor.execute(task);
         } catch (RejectedExecutionException e) {
-            PENDING_WORKER_JOBS.decrementAndGet();
-            nativeImage.close();
+            task.cancel();
             Initializer.LOGGER.warn("Screenshot worker queue full; dropping screenshot save task");
+            deliverFailureMessage(messageConsumer, "Screenshot worker queue is full");
         }
     }
 
@@ -225,10 +226,33 @@ public final class AsyncScreenshotManager {
                 if (++deferred.emptyRetries <= MAX_DEFERRED_EMPTY_RETRIES) {
                     DEFERRED.addLast(deferred);
                 } else {
-                    Initializer.LOGGER.warn("Dropping deferred screenshot after {} empty frames", deferred.emptyRetries);
+                    Initializer.LOGGER.warn("Deferred screenshot exceeded {} empty-frame retries", deferred.emptyRetries);
+                    if (deferred.action.isFileSave()) {
+                        deliverFailureMessage(deferred.action.messageConsumer, "No rendered frame available for screenshot");
+                    } else {
+                        try {
+                            runFallbackSync(mainTarget, deferred.downscaleFactor, deferred.action);
+                        } catch (Throwable t) {
+                            Initializer.LOGGER.warn("Fallback screenshot capture failed after empty-frame retries", t);
+                        }
+                    }
+                }
+            } else if (outcome == RecordOutcome.UNAVAILABLE) {
+                if (deferred.action.isFileSave()) {
+                    deliverFailureMessage(deferred.action.messageConsumer, "Framebuffer does not support transfer readback");
+                } else {
+                    Initializer.LOGGER.warn("Screenshot capture unavailable: framebuffer lacks VK_IMAGE_USAGE_TRANSFER_SRC_BIT");
                 }
             } else if (outcome == RecordOutcome.FALLBACK_SYNC) {
-                runFallbackSync(mainTarget, deferred.downscaleFactor, deferred.action);
+                try {
+                    runFallbackSync(mainTarget, deferred.downscaleFactor, deferred.action);
+                } catch (Throwable t) {
+                    if (deferred.action.isFileSave()) {
+                        deliverFailureMessage(deferred.action.messageConsumer, t.getMessage());
+                    } else {
+                        Initializer.LOGGER.warn("Fallback screenshot capture failed", t);
+                    }
+                }
             }
         }
     }
@@ -278,11 +302,19 @@ public final class AsyncScreenshotManager {
             executor.shutdown();
             try {
                 if (!executor.awaitTermination(SHUTDOWN_AWAIT_SECONDS, TimeUnit.SECONDS)) {
-                    executor.shutdownNow();
+                    cancelDroppedTasks(executor.shutdownNow());
                 }
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
-                executor.shutdownNow();
+                cancelDroppedTasks(executor.shutdownNow());
+            }
+        }
+    }
+
+    private static void cancelDroppedTasks(List<Runnable> dropped) {
+        for (Runnable runnable : dropped) {
+            if (runnable instanceof CancellableTask task) {
+                task.cancel();
             }
         }
     }
@@ -306,48 +338,94 @@ public final class AsyncScreenshotManager {
     private static void captureInternal(RenderTarget renderTarget, int downscaleFactor, CaptureAction action) {
         pollCompleted();
 
+        // Fail fast before queueing if the source image explicitly lacks TRANSFER_SRC_BIT so we never
+        // attempt an invalid vkCmdCopyImageToBuffer (VUID-vkCmdCopyImageToBuffer-srcImage-00186).
+        if (!hasTransferSrcCapability(renderTarget)) {
+            warnNoTransferSrcOnce();
+            if (action.isFileSave()) {
+                deliverFailureMessage(action.messageConsumer, "Framebuffer does not support transfer readback");
+                return;
+            }
+            throw new IllegalStateException("Framebuffer image does not support VK_IMAGE_USAGE_TRANSFER_SRC_BIT");
+        }
+
         int totalPending = IN_FLIGHT.size() + DEFERRED.size() + PENDING_WORKER_JOBS.get();
         if (totalPending >= MAX_TOTAL_PENDING) {
-            Initializer.LOGGER.warn("Skipping screenshot request: {} screenshots already in flight", totalPending);
+            if (action.isFileSave()) {
+                Initializer.LOGGER.warn("Skipping screenshot request: {} screenshots already in flight", totalPending);
+                deliverFailureMessage(action.messageConsumer, "Too many screenshots already in progress");
+            } else {
+                // Preserve image-consumer completion contract under queue pressure instead of dropping silently.
+                runFallbackSync(renderTarget, downscaleFactor, action);
+            }
             return;
         }
 
         Minecraft mc = Minecraft.getInstance();
         boolean isMainTarget = mc != null && renderTarget == mc.getMainRenderTarget();
 
-        if (!Renderer.isRecording()) {
-            if (isMainTarget) {
-                enqueueDeferred(downscaleFactor, action);
+        if (isMainTarget) {
+            // Always defer main-target screenshots to DefaultMainPass.end() so WorldScale upscaling,
+            // late swapchain acquire, tile-GPU clear, and GUI rendering are finalized before capture
+            // without interrupting any open render pass mid-frame.
+            if (!enqueueDeferred(downscaleFactor, action)) {
+                if (action.isFileSave()) {
+                    deliverFailureMessage(action.messageConsumer, "Too many screenshots already in progress");
+                } else {
+                    runFallbackSync(renderTarget, downscaleFactor, action);
+                }
+            }
+            return;
+        }
+
+        if (!Renderer.isRecording() || IN_FLIGHT.size() >= MAX_IN_FLIGHT_GPU) {
+            // Non-main offscreen targets captured between frames or under GPU backpressure must run
+            // synchronously before caller-owned FBOs are mutated or closed.
+            if (action.isFileSave() && Renderer.isRecording() && IN_FLIGHT.size() >= MAX_IN_FLIGHT_GPU) {
+                Initializer.LOGGER.warn("Skipping offscreen screenshot: max in-flight GPU readbacks ({}) reached", MAX_IN_FLIGHT_GPU);
+                deliverFailureMessage(action.messageConsumer, "Too many screenshots already in progress");
             } else {
-                // Non-main offscreen targets captured between frames may be modified or closed before next frame.
                 runFallbackSync(renderTarget, downscaleFactor, action);
             }
             return;
         }
 
-        if (IN_FLIGHT.size() >= MAX_IN_FLIGHT_GPU) {
-            if (isMainTarget) {
-                enqueueDeferred(downscaleFactor, action);
+        RecordOutcome outcome = tryRecordNow(renderTarget, downscaleFactor, action, false);
+        if (outcome == RecordOutcome.UNAVAILABLE) {
+            if (action.isFileSave()) {
+                deliverFailureMessage(action.messageConsumer, "Framebuffer does not support transfer readback");
             } else {
-                Initializer.LOGGER.warn("Skipping offscreen screenshot: max in-flight GPU readbacks ({}) reached", MAX_IN_FLIGHT_GPU);
+                throw new IllegalStateException("Framebuffer image does not support VK_IMAGE_USAGE_TRANSFER_SRC_BIT");
             }
-            return;
-        }
-
-        RecordOutcome outcome = tryRecordNow(renderTarget, downscaleFactor, action, isMainTarget);
-        if (outcome == RecordOutcome.DEFER_EMPTY_FRAME) {
-            enqueueDeferred(downscaleFactor, action);
         } else if (outcome == RecordOutcome.FALLBACK_SYNC) {
             runFallbackSync(renderTarget, downscaleFactor, action);
         }
     }
 
-    private static void enqueueDeferred(int downscaleFactor, CaptureAction action) {
+    private static boolean hasTransferSrcCapability(RenderTarget renderTarget) {
+        GpuTexture gpuTexture = renderTarget.getColorTexture();
+        if (!(gpuTexture instanceof VkGpuTexture vkTex)) {
+            return true;
+        }
+        VulkanImage srcImage = vkTex.getVulkanImage();
+        if (srcImage == null || srcImage.getId() == VK_NULL_HANDLE) {
+            return true;
+        }
+        Renderer renderer = Renderer.getInstance();
+        SwapChain swapChain = renderer != null ? renderer.getSwapChain() : null;
+        if (isSwapChainImage(swapChain, srcImage) && !swapChain.supportsTransferSrc()) {
+            return false;
+        }
+        return (srcImage.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+    }
+
+    private static boolean enqueueDeferred(int downscaleFactor, CaptureAction action) {
         if (DEFERRED.size() >= MAX_DEFERRED_CAPTURES) {
             Initializer.LOGGER.warn("Skipping screenshot request: deferred capture queue full");
-            return;
+            return false;
         }
         DEFERRED.addLast(new DeferredCapture(downscaleFactor, action));
+        return true;
     }
 
     private static RecordOutcome tryRecordNow(RenderTarget renderTarget,
@@ -377,13 +455,13 @@ public final class AsyncScreenshotManager {
             }
             if (!swapChain.supportsTransferSrc()) {
                 warnNoTransferSrcOnce();
-                return RecordOutcome.FALLBACK_SYNC;
+                return RecordOutcome.UNAVAILABLE;
             }
         }
 
         if ((srcImage.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0) {
             warnNoTransferSrcOnce();
-            return RecordOutcome.FALLBACK_SYNC;
+            return RecordOutcome.UNAVAILABLE;
         }
 
         if (!isSupportedColorFormat(srcImage.format) || srcImage.formatSize != 4
@@ -412,120 +490,143 @@ public final class AsyncScreenshotManager {
             return RecordOutcome.FALLBACK_SYNC;
         }
 
-        // End active render pass (dynamic or legacy) and flush any inline image uploads before checking layout.
+        // Save any currently bound render pass (main or offscreen) so we can resume it with
+        // LOAD_OP_LOAD after recording the copy, preventing subsequent draws from redirecting
+        // to the main target via Renderer.bindGraphicsPipeline().
+        Framebuffer prevFb = renderer.getBoundFramebuffer();
+        RenderPass prevRp = renderer.getBoundRenderPass();
+
         renderer.endRenderPass(commandBuffer);
         if (MacPerfOpts.inlineImageUploads()) {
             ImageUploadHelper.INSTANCE.flushInlineTransitions(commandBuffer);
         }
 
-        int prevLayout = srcImage.getLevelLayout(0);
-        if (prevLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
-            // Never read UNDEFINED pixels or attempt an illegal transition back to VK_IMAGE_LAYOUT_UNDEFINED.
-            return isMainTarget ? RecordOutcome.DEFER_EMPTY_FRAME : RecordOutcome.FALLBACK_SYNC;
-        }
-        if (!isSupportedPrevLayout(prevLayout)) {
-            return RecordOutcome.FALLBACK_SYNC;
-        }
-
-        long stagingBuffer = VK_NULL_HANDLE;
-        long stagingAllocation = VK_NULL_HANDLE;
-        long mappedPtr = MemoryUtil.NULL;
-
-        try (MemoryStack stack = stackPush()) {
-            LongBuffer pBuffer = stack.mallocLong(1);
-            PointerBuffer pAllocation = stack.pointers(VK_NULL_HANDLE);
-            VmaAllocationInfo allocInfo = VmaAllocationInfo.calloc(stack);
-
-            MemoryManager.getInstance().createBuffer(
-                    byteSizeLong,
-                    VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                    VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
-                    true,
-                    pBuffer,
-                    pAllocation,
-                    allocInfo);
-
-            stagingBuffer = pBuffer.get(0);
-            stagingAllocation = pAllocation.get(0);
-            mappedPtr = allocInfo.pMappedData();
-
-            // 1. Barrier: prevLayout -> VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL (mip 0, layer 0).
-            if (prevLayout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
-                emitImageBarrierToTransferSrc(stack, commandBuffer, srcImage, prevLayout);
-                srcImage.setLevelLayout(0, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        try {
+            int prevLayout = srcImage.getLevelLayout(0);
+            if (prevLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
+                // Never read UNDEFINED pixels or attempt an illegal transition back to VK_IMAGE_LAYOUT_UNDEFINED.
+                return isMainTarget ? RecordOutcome.DEFER_EMPTY_FRAME : RecordOutcome.FALLBACK_SYNC;
+            }
+            if (!isSupportedPrevLayout(prevLayout)) {
+                return RecordOutcome.FALLBACK_SYNC;
             }
 
-            // 2. Copy image -> host-visible staging buffer.
-            VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
-            region.bufferOffset(0L);
-            region.bufferRowLength(0);
-            region.bufferImageHeight(0);
-            region.imageSubresource()
-                  .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                  .mipLevel(0)
-                  .baseArrayLayer(0)
-                  .layerCount(1);
-            region.imageOffset().set(0, 0, 0);
-            region.imageExtent().set(copyW, copyH, 1);
+            long stagingBuffer = VK_NULL_HANDLE;
+            long stagingAllocation = VK_NULL_HANDLE;
+            long mappedPtr = MemoryUtil.NULL;
 
-            vkCmdCopyImageToBuffer(
-                    commandBuffer,
-                    srcImage.getId(),
-                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    stagingBuffer,
-                    region);
+            try (MemoryStack stack = stackPush()) {
+                LongBuffer pBuffer = stack.mallocLong(1);
+                PointerBuffer pAllocation = stack.pointers(VK_NULL_HANDLE);
+                VmaAllocationInfo allocInfo = VmaAllocationInfo.calloc(stack);
 
-            // 3. Barrier: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL -> prevLayout (restores tracked layout).
-            if (prevLayout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
-                emitImageBarrierFromTransferSrc(stack, commandBuffer, srcImage, prevLayout);
-                srcImage.setLevelLayout(0, prevLayout);
-            }
+                MemoryManager.getInstance().createBuffer(
+                        byteSizeLong,
+                        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                        VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+                        true,
+                        pBuffer,
+                        pAllocation,
+                        allocInfo);
 
-            // 4. Buffer memory barrier: TRANSFER_WRITE -> HOST_READ so host read after fence is spec-visible.
-            VkBufferMemoryBarrier.Buffer bufBarrier = VkBufferMemoryBarrier.calloc(1, stack);
-            bufBarrier.sType(VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER);
-            bufBarrier.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
-            bufBarrier.dstAccessMask(VK_ACCESS_HOST_READ_BIT);
-            bufBarrier.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
-            bufBarrier.dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
-            bufBarrier.buffer(stagingBuffer);
-            bufBarrier.offset(0L);
-            bufBarrier.size(VK_WHOLE_SIZE);
+                stagingBuffer = pBuffer.get(0);
+                stagingAllocation = pAllocation.get(0);
+                mappedPtr = allocInfo.pMappedData();
 
-            vkCmdPipelineBarrier(
-                    commandBuffer,
-                    VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_PIPELINE_STAGE_HOST_BIT,
-                    0,
-                    null,
-                    bufBarrier,
-                    null);
-        } catch (Throwable t) {
-            if (stagingBuffer != VK_NULL_HANDLE && stagingAllocation != VK_NULL_HANDLE) {
-                long allocator = Vulkan.getAllocator();
-                if (allocator != 0L) {
-                    Vma.vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
+                // 1. Barrier: prevLayout -> VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL (mip 0, layer 0).
+                if (prevLayout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
+                    emitImageBarrierToTransferSrc(stack, commandBuffer, srcImage, prevLayout);
+                    srcImage.setLevelLayout(0, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 }
-            }
-            Initializer.LOGGER.warn("Failed to record async screenshot readback; falling back to sync path", t);
-            return RecordOutcome.FALLBACK_SYNC;
-        }
 
-        boolean isBgra = isBgraFormat(srcImage.format);
-        long submitSerial = renderer.nextSubmitSerial();
-        IN_FLIGHT.add(new PendingReadback(
-                stagingBuffer,
-                stagingAllocation,
-                mappedPtr,
-                byteSize,
-                copyW,
-                copyH,
-                downscaleFactor,
-                isBgra,
-                submitSerial,
-                action));
-        return RecordOutcome.RECORDED;
+                // 2. Copy image -> host-visible staging buffer.
+                VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
+                region.bufferOffset(0L);
+                region.bufferRowLength(0);
+                region.bufferImageHeight(0);
+                region.imageSubresource()
+                      .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+                      .mipLevel(0)
+                      .baseArrayLayer(0)
+                      .layerCount(1);
+                region.imageOffset().set(0, 0, 0);
+                region.imageExtent().set(copyW, copyH, 1);
+
+                vkCmdCopyImageToBuffer(
+                        commandBuffer,
+                        srcImage.getId(),
+                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        stagingBuffer,
+                        region);
+
+                // 3. Barrier: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL -> prevLayout (restores tracked layout).
+                if (prevLayout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
+                    emitImageBarrierFromTransferSrc(stack, commandBuffer, srcImage, prevLayout);
+                    srcImage.setLevelLayout(0, prevLayout);
+                }
+
+                // 4. Buffer memory barrier: TRANSFER_WRITE -> HOST_READ so host read after fence is spec-visible.
+                VkBufferMemoryBarrier.Buffer bufBarrier = VkBufferMemoryBarrier.calloc(1, stack);
+                bufBarrier.sType(VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER);
+                bufBarrier.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
+                bufBarrier.dstAccessMask(VK_ACCESS_HOST_READ_BIT);
+                bufBarrier.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
+                bufBarrier.dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
+                bufBarrier.buffer(stagingBuffer);
+                bufBarrier.offset(0L);
+                bufBarrier.size(VK_WHOLE_SIZE);
+
+                vkCmdPipelineBarrier(
+                        commandBuffer,
+                        VK_PIPELINE_STAGE_TRANSFER_BIT,
+                        VK_PIPELINE_STAGE_HOST_BIT,
+                        0,
+                        null,
+                        bufBarrier,
+                        null);
+            } catch (Throwable t) {
+                if (stagingBuffer != VK_NULL_HANDLE && stagingAllocation != VK_NULL_HANDLE) {
+                    long allocator = Vulkan.getAllocator();
+                    if (allocator != 0L) {
+                        Vma.vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
+                    }
+                }
+                Initializer.LOGGER.warn("Failed to record async screenshot readback; falling back to sync path", t);
+                return RecordOutcome.FALLBACK_SYNC;
+            }
+
+            boolean isBgra = isBgraFormat(srcImage.format);
+            long submitSerial = renderer.nextSubmitSerial();
+            IN_FLIGHT.add(new PendingReadback(
+                    stagingBuffer,
+                    stagingAllocation,
+                    mappedPtr,
+                    byteSize,
+                    copyW,
+                    copyH,
+                    downscaleFactor,
+                    isBgra,
+                    submitSerial,
+                    action));
+            return RecordOutcome.RECORDED;
+        } finally {
+            resumePreviousPass(renderer, prevFb, prevRp);
+        }
+    }
+
+    private static void resumePreviousPass(Renderer renderer, @Nullable Framebuffer prevFb, @Nullable RenderPass prevRp) {
+        if (prevFb == null || !Renderer.isRecording()) {
+            return;
+        }
+        if (renderer.getMainPass() != null && prevFb == renderer.getMainPass().getMainFramebuffer()) {
+            renderer.getMainPass().rebindMainTarget();
+            return;
+        }
+        RenderPass resumePass = prevFb.getOrCreateResumeLoadPass(prevRp);
+        if (resumePass != null) {
+            renderer.beginRenderPass(resumePass, prevFb);
+        }
     }
 
     private static void completeReadbackOnMainThread(PendingReadback readback, boolean dispatchToWorker) {
@@ -546,24 +647,25 @@ public final class AsyncScreenshotManager {
         }
 
         if (rawBytes == null) {
+            if (dispatchToWorker && readback.action.isFileSave()) {
+                deliverFailureMessage(readback.action.messageConsumer, "Failed to read back screenshot buffer");
+            }
             return;
         }
 
-        final byte[] capturedBytes = rawBytes;
         ThreadPoolExecutor executor = getOrCreateWorker();
         PENDING_WORKER_JOBS.incrementAndGet();
+        ProcessCapturedBytesTask task = new ProcessCapturedBytesTask(
+                rawBytes, readback.width, readback.height,
+                readback.downscaleFactor, readback.isBgra, readback.action);
         try {
-            executor.execute(() -> {
-                try {
-                    processCapturedBytes(capturedBytes, readback.width, readback.height,
-                            readback.downscaleFactor, readback.isBgra, readback.action);
-                } finally {
-                    PENDING_WORKER_JOBS.decrementAndGet();
-                }
-            });
+            executor.execute(task);
         } catch (RejectedExecutionException e) {
-            PENDING_WORKER_JOBS.decrementAndGet();
+            task.cancel();
             Initializer.LOGGER.warn("Screenshot worker rejected completed readback (shutting down or overloaded)");
+            if (readback.action.isFileSave()) {
+                deliverFailureMessage(readback.action.messageConsumer, "Screenshot worker queue is full");
+            }
         }
     }
 
@@ -613,7 +715,7 @@ public final class AsyncScreenshotManager {
         NativeImage nativeImage = buildNativeImage(rawBytes, width, height, downscaleFactor, isBgra);
         if (action.isFileSave()) {
             saveNativeImage(nativeImage, action.gameDirectory, action.screenshotName,
-                    action.messageConsumer, action.copyToClipboard);
+                    action.messageConsumer, action.copyToClipboard, action.win32OwnerHwnd);
             return;
         }
 
@@ -714,25 +816,48 @@ public final class AsyncScreenshotManager {
                                         File gameDirectory,
                                         @Nullable String screenshotName,
                                         Consumer<Component> messageConsumer,
-                                        boolean copyToClipboard) {
+                                        boolean copyToClipboard,
+                                        long win32OwnerHwnd) {
         try (NativeImage image = nativeImage) {
             File targetFile = resolveTargetFile(gameDirectory, screenshotName);
             image.writeToFile(targetFile);
 
             boolean copied = false;
             if (copyToClipboard) {
-                copied = NativeClipboard.copyImage(image, targetFile);
+                copied = NativeClipboard.copyImage(image, targetFile, win32OwnerHwnd);
             }
 
             Component fileComponent = Component.literal(targetFile.getName())
                     .withStyle(ChatFormatting.UNDERLINE)
                     .withStyle(style -> style.withClickEvent(new ClickEvent.OpenFile(targetFile.getAbsoluteFile())));
             String messageKey = copied ? "voolkan.screenshot.copied" : "screenshot.success";
-            messageConsumer.accept(Component.translatable(messageKey, fileComponent));
+            deliverMessage(messageConsumer, Component.translatable(messageKey, fileComponent));
         } catch (Exception e) {
             Initializer.LOGGER.warn("Couldn't save screenshot", e);
-            messageConsumer.accept(Component.translatable("screenshot.failure", e.getMessage()));
+            deliverFailureMessage(messageConsumer, e.getMessage());
         }
+    }
+
+    private static void deliverFailureMessage(@Nullable Consumer<Component> messageConsumer, @Nullable String reason) {
+        if (messageConsumer == null) {
+            return;
+        }
+        String text = (reason != null && !reason.isEmpty()) ? reason : "Unknown error";
+        deliverMessage(messageConsumer, Component.translatable("screenshot.failure", text));
+    }
+
+    private static void deliverMessage(@Nullable Consumer<Component> messageConsumer, Component message) {
+        if (messageConsumer == null) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && !mc.isSameThread()) {
+            if (mc.isRunning()) {
+                mc.execute(() -> messageConsumer.accept(message));
+            }
+            return;
+        }
+        messageConsumer.accept(message);
     }
 
     private static File resolveTargetFile(File gameDirectory, @Nullable String screenshotName) {
@@ -943,7 +1068,103 @@ public final class AsyncScreenshotManager {
     private enum RecordOutcome {
         RECORDED,
         DEFER_EMPTY_FRAME,
-        FALLBACK_SYNC
+        FALLBACK_SYNC,
+        UNAVAILABLE
+    }
+
+    private interface CancellableTask extends Runnable {
+        void cancel();
+    }
+
+    private static final class SaveNativeImageTask implements CancellableTask {
+        private final NativeImage nativeImage;
+        private final File gameDirectory;
+        private final @Nullable String screenshotName;
+        private final @Nullable Consumer<Component> messageConsumer;
+        private final boolean copyToClipboard;
+        private final long win32OwnerHwnd;
+        private final AtomicBoolean finalized = new AtomicBoolean(false);
+
+        SaveNativeImageTask(NativeImage nativeImage,
+                            File gameDirectory,
+                            @Nullable String screenshotName,
+                            @Nullable Consumer<Component> messageConsumer,
+                            boolean copyToClipboard,
+                            long win32OwnerHwnd) {
+            this.nativeImage = nativeImage;
+            this.gameDirectory = gameDirectory;
+            this.screenshotName = screenshotName;
+            this.messageConsumer = messageConsumer;
+            this.copyToClipboard = copyToClipboard;
+            this.win32OwnerHwnd = win32OwnerHwnd;
+        }
+
+        @Override
+        public void run() {
+            if (!finalized.compareAndSet(false, true)) {
+                return;
+            }
+            try {
+                saveNativeImage(nativeImage, gameDirectory, screenshotName,
+                        messageConsumer, copyToClipboard, win32OwnerHwnd);
+            } finally {
+                PENDING_WORKER_JOBS.decrementAndGet();
+            }
+        }
+
+        @Override
+        public void cancel() {
+            if (finalized.compareAndSet(false, true)) {
+                try {
+                    nativeImage.close();
+                } catch (Throwable ignored) {
+                }
+                PENDING_WORKER_JOBS.decrementAndGet();
+            }
+        }
+    }
+
+    private static final class ProcessCapturedBytesTask implements CancellableTask {
+        private final byte[] rawBytes;
+        private final int width;
+        private final int height;
+        private final int downscaleFactor;
+        private final boolean isBgra;
+        private final CaptureAction action;
+        private final AtomicBoolean finalized = new AtomicBoolean(false);
+
+        ProcessCapturedBytesTask(byte[] rawBytes,
+                                 int width,
+                                 int height,
+                                 int downscaleFactor,
+                                 boolean isBgra,
+                                 CaptureAction action) {
+            this.rawBytes = rawBytes;
+            this.width = width;
+            this.height = height;
+            this.downscaleFactor = downscaleFactor;
+            this.isBgra = isBgra;
+            this.action = action;
+        }
+
+        @Override
+        public void run() {
+            if (!finalized.compareAndSet(false, true)) {
+                return;
+            }
+            try {
+                processCapturedBytes(rawBytes, width, height, downscaleFactor, isBgra, action);
+            } finally {
+                PENDING_WORKER_JOBS.decrementAndGet();
+            }
+        }
+
+        @Override
+        public void cancel() {
+            if (finalized.compareAndSet(false, true)) {
+                PENDING_WORKER_JOBS.decrementAndGet();
+            }
+        }
     }
 
     private static final class PendingReadback {
@@ -997,29 +1218,34 @@ public final class AsyncScreenshotManager {
         final @Nullable String screenshotName;
         final @Nullable Consumer<Component> messageConsumer;
         final boolean copyToClipboard;
+        final long win32OwnerHwnd;
         final @Nullable Consumer<NativeImage> imageConsumer;
 
         private CaptureAction(@Nullable File gameDirectory,
                               @Nullable String screenshotName,
                               @Nullable Consumer<Component> messageConsumer,
                               boolean copyToClipboard,
+                              long win32OwnerHwnd,
                               @Nullable Consumer<NativeImage> imageConsumer) {
             this.gameDirectory = gameDirectory;
             this.screenshotName = screenshotName;
             this.messageConsumer = messageConsumer;
             this.copyToClipboard = copyToClipboard;
+            this.win32OwnerHwnd = win32OwnerHwnd;
             this.imageConsumer = imageConsumer;
         }
 
         static CaptureAction saveToFile(File gameDirectory,
                                         @Nullable String screenshotName,
                                         Consumer<Component> messageConsumer,
-                                        boolean copyToClipboard) {
-            return new CaptureAction(gameDirectory, screenshotName, messageConsumer, copyToClipboard, null);
+                                        boolean copyToClipboard,
+                                        long win32OwnerHwnd) {
+            return new CaptureAction(gameDirectory, screenshotName, messageConsumer,
+                    copyToClipboard, win32OwnerHwnd, null);
         }
 
         static CaptureAction deliverImage(Consumer<NativeImage> imageConsumer) {
-            return new CaptureAction(null, null, null, false, imageConsumer);
+            return new CaptureAction(null, null, null, false, 0L, imageConsumer);
         }
 
         boolean isFileSave() {

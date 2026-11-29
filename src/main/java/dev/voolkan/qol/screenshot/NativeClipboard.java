@@ -7,6 +7,8 @@ package dev.voolkan.qol.screenshot;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.vulkanmod.Initializer;
 import net.vulkanmod.config.Platform;
+import net.vulkanmod.vulkan.Vulkan;
+import org.lwjgl.glfw.GLFWNativeWin32;
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.system.SharedLibrary;
@@ -48,16 +50,38 @@ public final class NativeClipboard {
     }
 
     /**
+     * Resolves the native Win32 {@code HWND} owner handle on the main/render thread before
+     * dispatching a clipboard copy task to the background worker. Returns {@code 0L} on non-Windows
+     * platforms or if the GLFW window handle is unavailable.
+     */
+    public static long resolveWin32OwnerHwnd() {
+        if (!Platform.isWindows()) {
+            return 0L;
+        }
+        long glfwWindow = Vulkan.window;
+        if (glfwWindow == 0L) {
+            return 0L;
+        }
+        try {
+            return GLFWNativeWin32.glfwGetWin32Window(glfwWindow);
+        } catch (Throwable t) {
+            Initializer.LOGGER.warn("Failed to resolve Win32 HWND for clipboard ownership", t);
+            return 0L;
+        }
+    }
+
+    /**
      * Copies the screenshot to the native OS clipboard.
      *
-     * @param image   top-down RGBA {@link NativeImage} (must still be open when called)
-     * @param pngFile saved PNG file on disk (used on macOS/Linux)
+     * @param image          top-down RGBA {@link NativeImage} (must still be open when called)
+     * @param pngFile        saved PNG file on disk (used on macOS/Linux)
+     * @param win32OwnerHwnd native Win32 {@code HWND} captured on the main thread (ignored on non-Windows)
      * @return {@code true} if the image was successfully placed on the clipboard
      */
-    public static boolean copyImage(NativeImage image, File pngFile) {
+    public static boolean copyImage(NativeImage image, File pngFile, long win32OwnerHwnd) {
         try {
             if (Platform.isWindows()) {
-                return copyWindowsDib(image);
+                return copyWindowsDib(image, win32OwnerHwnd);
             }
             if (Platform.isMacOS()) {
                 return copyMacOsPng(pngFile);
@@ -108,7 +132,13 @@ public final class NativeClipboard {
      * Places a bottom-up 32-bit BGRA {@code CF_DIB} ({@code BITMAPINFOHEADER} + pixels) onto the
      * Windows clipboard via {@code user32.dll} and {@code kernel32.dll}.
      */
-    private static boolean copyWindowsDib(NativeImage image) {
+    private static boolean copyWindowsDib(NativeImage image, long ownerHwnd) {
+        if (ownerHwnd == 0L) {
+            // Microsoft docs: OpenClipboard(NULL) + EmptyClipboard() leaves no clipboard owner and
+            // causes SetClipboardData() to fail after erasing existing clipboard contents.
+            Initializer.LOGGER.warn("Skipping Windows clipboard copy: valid owner HWND unavailable");
+            return false;
+        }
         if (image == null || image.format() != NativeImage.Format.RGBA || !ensureWin32Functions()) {
             return false;
         }
@@ -176,7 +206,7 @@ public final class NativeClipboard {
 
             boolean opened = false;
             for (int attempt = 0; attempt < WIN32_OPEN_RETRIES; attempt++) {
-                if (JNI.invokePI(0L, fnOpenClipboard) != 0) {
+                if (JNI.invokePI(ownerHwnd, fnOpenClipboard) != 0) {
                     opened = true;
                     break;
                 }
