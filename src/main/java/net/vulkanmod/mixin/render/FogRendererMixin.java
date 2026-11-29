@@ -29,8 +29,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class FogRendererMixin {
 
     @Redirect(method = "computeFogColor", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;clamp(FFF)F"))
-    private float voolkan$skipVoidDarkness(float value, float min, float max) {
-        return QolState.clearVoid ? 0.0f : Mth.clamp(value, min, max);
+    private float voolkan$skipVoidDarkness(float value, float min, float max, @Local(argsOnly = true) Camera camera) {
+        return (QolState.clearVoid && !FogController.hasFairnessDebuff(camera))
+                ? 0.0f
+                : Mth.clamp(value, min, max);
     }
 
     @Inject(method = "setupFog", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;getDevice()Lcom/mojang/blaze3d/systems/GpuDevice;"))

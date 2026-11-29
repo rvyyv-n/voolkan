@@ -283,7 +283,10 @@ public final class PageDefaults {
 
         for (var block : page.optionBlocks) {
             for (Option<?> option : block.options()) {
-                if (!isResettable(option) || !option.isActive()) {
+                // Include conditionally hidden child options (!isVisible()) while skipping visible
+                // hardware-disabled options (isVisible() && !isActive(), e.g. unsupported indirectDraw).
+                boolean eligible = option.isActive() || !option.isVisible();
+                if (!isResettable(option) || !eligible) {
                     continue;
                 }
 
@@ -301,11 +304,9 @@ public final class PageDefaults {
     }
 
     /**
-     * Stages default values onto every active registered option on {@code page}.
-     * Snapshots initially active options before Pass 0 so dependent options deactivated mid-pass
-     * (e.g. Max Anisotropy when Texture Filtering resets to NONE) still restore their defaults,
-     * and runs a second pass for newly activated dependent options (e.g. VSync when Present Mode
-     * resets to Auto).
+     * Stages default values onto every eligible registered option on {@code page}, including
+     * conditionally hidden dependent controls (e.g. Mini-HUD Corner while Mini-HUD is off) so
+     * re-enabling the parent reveals a clean default, while still skipping hardware-locked options.
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static int restore(OptionPage page) {
@@ -313,11 +314,11 @@ public final class PageDefaults {
             return 0;
         }
 
-        Set<Option<?>> initiallyActive = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Option<?>> initiallyEligible = Collections.newSetFromMap(new IdentityHashMap<>());
         for (var block : page.optionBlocks) {
             for (Option<?> option : block.options()) {
-                if (option.isActive()) {
-                    initiallyActive.add(option);
+                if (option.isActive() || !option.isVisible()) {
+                    initiallyEligible.add(option);
                 }
             }
         }
@@ -331,7 +332,9 @@ public final class PageDefaults {
                         option.syncFromSupplier();
                         continue;
                     }
-                    boolean eligible = option.isActive() || (pass == 0 && initiallyActive.contains(option));
+                    boolean eligible = option.isActive()
+                            || !option.isVisible()
+                            || (pass == 0 && initiallyEligible.contains(option));
                     if (!eligible || !isResettable(option)) {
                         continue;
                     }

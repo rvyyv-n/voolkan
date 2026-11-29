@@ -74,8 +74,11 @@ public class QuadParticleGroupM {
                 double camZ = camPos.z;
                 for (SingleQuadParticle particle : allParticles) {
                     ParticleAccessor acc = (ParticleAccessor) particle;
-                    if (!cull(worldRenderer, acc.voolkan$getX(), acc.voolkan$getY(), acc.voolkan$getZ())
-                            && ParticleFrustumCuller.isSphereVisible(intersection, camX, camY, camZ, acc)) {
+                    double ix = Mth.lerp(partialTick, acc.voolkan$getXo(), acc.voolkan$getX());
+                    double iy = Mth.lerp(partialTick, acc.voolkan$getYo(), acc.voolkan$getY());
+                    double iz = Mth.lerp(partialTick, acc.voolkan$getZo(), acc.voolkan$getZ());
+                    if (!cull(worldRenderer, ix, iy, iz)
+                            && ParticleFrustumCuller.isQuadVisible(intersection, camX, camY, camZ, particle, acc, partialTick)) {
                         voolkan$extractParticle(particle, camera, partialTick);
                     }
                 }
@@ -116,12 +119,12 @@ public class QuadParticleGroupM {
             int extracted = 0;
             for (SingleQuadParticle particle : allParticles) {
                 ParticleAccessor acc = (ParticleAccessor) particle;
-                double px = acc.voolkan$getX();
-                double py = acc.voolkan$getY();
-                double pz = acc.voolkan$getZ();
+                double px = tightFrustum ? Mth.lerp(partialTick, acc.voolkan$getXo(), acc.voolkan$getX()) : acc.voolkan$getX();
+                double py = tightFrustum ? Mth.lerp(partialTick, acc.voolkan$getYo(), acc.voolkan$getY()) : acc.voolkan$getY();
+                double pz = tightFrustum ? Mth.lerp(partialTick, acc.voolkan$getZo(), acc.voolkan$getZ()) : acc.voolkan$getZ();
                 if (!cull(worldRenderer, px, py, pz)
                         && (tightFrustum
-                                ? ParticleFrustumCuller.isSphereVisible(intersection, camX, camY, camZ, acc)
+                                ? ParticleFrustumCuller.isQuadVisible(intersection, camX, camY, camZ, particle, acc, partialTick)
                                 : frustum.pointInFrustum(px, py, pz))) {
                     voolkan$extractParticle(particle, camera, partialTick);
                     extracted++;
@@ -142,12 +145,12 @@ public class QuadParticleGroupM {
         int written = 0;
         for (SingleQuadParticle particle : allParticles) {
             ParticleAccessor acc = (ParticleAccessor) particle;
-            double px = acc.voolkan$getX();
-            double py = acc.voolkan$getY();
-            double pz = acc.voolkan$getZ();
+            double px = tightFrustum ? Mth.lerp(partialTick, acc.voolkan$getXo(), acc.voolkan$getX()) : acc.voolkan$getX();
+            double py = tightFrustum ? Mth.lerp(partialTick, acc.voolkan$getYo(), acc.voolkan$getY()) : acc.voolkan$getY();
+            double pz = tightFrustum ? Mth.lerp(partialTick, acc.voolkan$getZo(), acc.voolkan$getZ()) : acc.voolkan$getZ();
             if (!cull(worldRenderer, px, py, pz)
                     && (tightFrustum
-                            ? ParticleFrustumCuller.isSphereVisible(intersection, camX, camY, camZ, acc)
+                            ? ParticleFrustumCuller.isQuadVisible(intersection, camX, camY, camZ, particle, acc, partialTick)
                             : frustum.pointInFrustum(px, py, pz))) {
                 ring[written % remaining] = particle;
                 written++;

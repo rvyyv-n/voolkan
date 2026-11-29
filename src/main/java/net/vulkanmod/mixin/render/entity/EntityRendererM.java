@@ -38,15 +38,18 @@ public class EntityRendererM<T extends Entity> {
             double camZ,
             Operation<Boolean> original
     ) {
-        if (QolState.decorativeEntityDistance != 64 && (entity instanceof ItemFrame || entity instanceof ArmorStand)) {
+        if (entity instanceof ItemFrame || entity instanceof ArmorStand) {
             double dx = entity.getX() - camX;
             double dy = entity.getY() - camY;
             double dz = entity.getZ() - camZ;
             double distSq = dx * dx + dy * dy + dz * dz;
-            if (QolState.decorativeEntityDistance < 64) {
-                return distSq <= QolState.decorativeEntityDistanceSq && original.call(entity, camX, camY, camZ);
+            if (distSq > QolState.decorativeEntityDistanceSq) {
+                return false;
             }
-            return distSq <= QolState.decorativeEntityDistanceSq || original.call(entity, camX, camY, camZ);
+            if (QolState.decorativeEntityDistance > 64) {
+                return true;
+            }
+            return original.call(entity, camX, camY, camZ);
         }
         return original.call(entity, camX, camY, camZ);
     }

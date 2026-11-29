@@ -148,7 +148,6 @@
     "qol.FrustumAccessor",
     "qol.SelfPotionParticleMixin",
     "qol.ClientLevelParticleMixin",
-    "qol.ItemPickupParticleGroupMixin",
     "qol.WeatherDetailMixin",
     "qol.SkyDetailMixin",
     "qol.BeaconBeamDetailMixin",

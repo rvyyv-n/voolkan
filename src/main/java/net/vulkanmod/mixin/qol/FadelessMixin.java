@@ -43,7 +43,7 @@ public abstract class FadelessMixin {
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void voolkan$clearImmediatelyOnFinish(CallbackInfo ci) {
-        if (QolState.fadeless && this.fadeOutStart != -1L) {
+        if (QolState.fadeless && this.fadeOutStart != -1L && this.minecraft.getOverlay() == (Object) this) {
             this.minecraft.setOverlay(null);
         }
     }
@@ -60,7 +60,9 @@ public abstract class FadelessMixin {
             return;
         }
         if (this.fadeOutStart != -1L) {
-            this.minecraft.setOverlay(null);
+            if (this.minecraft.getOverlay() == (Object) this) {
+                this.minecraft.setOverlay(null);
+            }
             ci.cancel();
             return;
         }

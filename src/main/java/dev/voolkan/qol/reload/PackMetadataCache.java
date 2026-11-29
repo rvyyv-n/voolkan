@@ -29,6 +29,7 @@ import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -57,6 +58,8 @@ public final class PackMetadataCache {
     private static final ConcurrentHashMap<String, CacheEntry> CACHE = new ConcurrentHashMap<>();
     private static final AtomicBoolean DISK_LOADED = new AtomicBoolean(false);
     private static final AtomicBoolean SAVE_SCHEDULED = new AtomicBoolean(false);
+    private static final AtomicBoolean SAVE_DIRTY = new AtomicBoolean(false);
+    private static final Object DISK_WRITE_LOCK = new Object();
 
     private record FileStamp(String canonicalPath, long size, long lastModifiedMillis) {
     }
@@ -234,45 +237,61 @@ public final class PackMetadataCache {
     }
 
     private static void scheduleAsyncSave() {
+        SAVE_DIRTY.set(true);
         if (!SAVE_SCHEDULED.compareAndSet(false, true)) {
             return;
         }
         AsyncPackScanner.submitBackgroundTask(() -> {
-            SAVE_SCHEDULED.set(false);
-            writeCacheToDisk();
+            try {
+                while (SAVE_DIRTY.getAndSet(false)) {
+                    writeCacheToDisk();
+                }
+            } finally {
+                SAVE_SCHEDULED.set(false);
+                if (SAVE_DIRTY.get()) {
+                    scheduleAsyncSave();
+                }
+            }
         });
     }
 
     private static void writeCacheToDisk() {
-        Path cacheFile = resolveCacheFile();
-        try {
-            Path parent = cacheFile.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-
-            JsonObject root = new JsonObject();
-            for (Map.Entry<String, CacheEntry> entry : CACHE.entrySet()) {
-                JsonObject encoded = encodeEntry(entry.getValue());
-                if (encoded != null) {
-                    root.add(entry.getKey(), encoded);
-                }
-            }
-
-            Path tempFile = cacheFile.resolveSibling(CACHE_FILE_NAME + ".tmp");
-            try (BufferedWriter writer = Files.newBufferedWriter(tempFile, StandardCharsets.UTF_8)) {
-                GSON.toJson(root, writer);
-            }
-            Files.move(tempFile, cacheFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
-            // Fall back to non-atomic move on filesystems where ATOMIC_MOVE is unsupported.
+        synchronized (DISK_WRITE_LOCK) {
+            Path cacheFile = resolveCacheFile();
+            Path tempFile = null;
             try {
-                Path tempFile = cacheFile.resolveSibling(CACHE_FILE_NAME + ".tmp");
-                if (Files.exists(tempFile)) {
+                Path parent = cacheFile.getParent();
+                if (parent != null) {
+                    Files.createDirectories(parent);
+                }
+
+                JsonObject root = new JsonObject();
+                for (Map.Entry<String, CacheEntry> entry : CACHE.entrySet()) {
+                    JsonObject encoded = encodeEntry(entry.getValue());
+                    if (encoded != null) {
+                        root.add(entry.getKey(), encoded);
+                    }
+                }
+
+                tempFile = Files.createTempFile(parent != null ? parent : Path.of("."), CACHE_FILE_NAME + ".", ".tmp");
+                try (BufferedWriter writer = Files.newBufferedWriter(tempFile, StandardCharsets.UTF_8)) {
+                    GSON.toJson(root, writer);
+                }
+                try {
+                    Files.move(tempFile, cacheFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException unsupported) {
                     Files.move(tempFile, cacheFile, StandardCopyOption.REPLACE_EXISTING);
                 }
-            } catch (IOException ignored) {
+                tempFile = null;
+            } catch (IOException e) {
                 LOGGER.debug("Failed to persist pack metadata cache: {}", e.getMessage());
+            } finally {
+                if (tempFile != null) {
+                    try {
+                        Files.deleteIfExists(tempFile);
+                    } catch (IOException ignored) {
+                    }
+                }
             }
         }
     }

@@ -9,8 +9,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.server.packs.resources.ReloadInstance;
 import net.minecraft.util.Mth;
+import net.vulkanmod.config.gui.VOptionScreen;
 
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
@@ -59,7 +61,7 @@ public final class ReloadOverlayController {
         CompletableFuture<Void> queued = queuedReload;
         queuedReload = null;
         if (queued != null) {
-            queued.complete(null);
+            queued.completeExceptionally(new CancellationException("Resource reload aborted during recovery"));
         }
     }
 
@@ -92,8 +94,12 @@ public final class ReloadOverlayController {
         }
 
         if (mc.screen != null) {
-            Window window = mc.getWindow();
-            mc.screen.init(window.getGuiScaledWidth(), window.getGuiScaledHeight());
+            if (mc.screen instanceof VOptionScreen optionScreen) {
+                optionScreen.onBackgroundReloadComplete();
+            } else {
+                Window window = mc.getWindow();
+                mc.screen.init(window.getGuiScaledWidth(), window.getGuiScaledHeight());
+            }
         }
 
         if (activeReload == null && queuedReload != null) {

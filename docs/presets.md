@@ -2,7 +2,7 @@
 
 The Video page has a **Preset** row (Custom / Performance / Competitive / Balanced / Quality / Battery). Choosing one only *stages* values in the matching active options across all 5 tabs; nothing changes until the user presses Apply, and Undo drops them. The row returns to Custom after Apply and when the screen opens. Values live in `dev.voolkan.gui.Preset`.
 
-Not touched by any preset: window mode, resolution, refresh rate (except Performance & Competitive in exclusive fullscreen), world resolution, GUI scale, brightness, attack/autosave indicator, inactivity FPS limit, graphics preset (vanilla Fast/Fancy), chunk update priority, fullbright, zoom, view bobbing, overlay toggles (pumpkin/portal/nausea/totem), unique opaque layer, indirect draw, builder threads, F3/Mini-HUD toggles, device selector, render path, pipeline cache.
+Not touched by any preset: window mode, resolution, refresh rate (except Performance & Competitive in exclusive fullscreen), world resolution, GUI scale, brightness, attack/autosave indicator, inactivity FPS limit, graphics preset (vanilla Fast/Fancy), chunk update priority, zoom, unique opaque layer, indirect draw, builder threads, F3/Mini-HUD toggles, device selector, render path, pipeline cache.
 
 | Option | Performance | Competitive | Balanced | Quality | Battery |
 |---|---|---|---|---|---|
@@ -42,10 +42,13 @@ Not touched by any preset: window mode, resolution, refresh rate (except Perform
 | Native cull leaves | on | off | off | off | on |
 | Chunk upload budget | auto (0) | auto (0) | auto (0) | auto (0) | auto (0) |
 | Texture animations | off | on | on | on | on |
+| Fullbright | unchanged | unchanged | off | off | unchanged |
 | Menu background blur | off | off | on | on | unchanged |
+| View bobbing mode | unchanged | unchanged | full (vanilla) | full (vanilla) | unchanged |
 | Clear void & even sky | on | on | off | off | unchanged |
 | Low fire offset | 35% | 35% | off (0%) | off (0%) | unchanged |
 | Low shield offset | 35% | 35% | off (0%) | off (0%) | unchanged |
+| Overlays (pumpkin / portal / nausea / totem) | unchanged | unchanged | on (vanilla) | on (vanilla) | unchanged |
 | Terrain fog | off | off | on | on | unchanged |
 | Water / Lava / Nether fog | unchanged | unchanged | on | on | unchanged |
 | Fog distance scale | unchanged | unchanged | 100% | 100% | unchanged |

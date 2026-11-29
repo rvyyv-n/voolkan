@@ -18,13 +18,18 @@ import java.nio.ByteBuffer;
 /**
  * Lightmap-bypass Fullbright controller.
  * <p>
- * Lazily allocates a single 1x1 white {@link GpuTexture} ({@code 0xFFFFFFFF}) and its
- * {@link GpuTextureView} once on the active Vulkan device. While {@code QolState.fullbright}
- * is enabled, {@code LightTexture#updateLightTexture} short-circuits with zero CPU rebuilds
- * and zero GPU uploads per frame, and {@code LightTexture#getTextureView} returns this view.
- * Safe on both Dynamic Rendering and Legacy {@code VkRenderPass} paths.
+ * Lazily allocates a single 16x16 white {@link GpuTexture} ({@code 0xFFFFFFFF}) and its
+ * {@link GpuTextureView} once on the active Vulkan device. Using the full 16x16 lightmap
+ * dimensions ensures integer {@code texelFetch(Sampler2, UV2 / 16, 0)} lookups across all
+ * block/sky light levels read valid white texels on both Dynamic Rendering and Legacy
+ * {@code VkRenderPass} paths. While {@code QolState.fullbright} is enabled,
+ * {@code LightTexture#updateLightTexture} short-circuits with zero CPU rebuilds and zero
+ * GPU uploads per frame.
  */
 public final class FullbrightController {
+
+    private static final int LIGHTMAP_SIZE = 16;
+    private static final int LIGHTMAP_PIXELS = LIGHTMAP_SIZE * LIGHTMAP_SIZE;
 
     private static GpuTexture whiteTexture;
     private static GpuTextureView whiteTextureView;
@@ -33,7 +38,7 @@ public final class FullbrightController {
     }
 
     /**
-     * Ensures the static 1x1 white lightmap texture is created and uploaded.
+     * Ensures the static 16x16 white lightmap texture is created and uploaded.
      * Must be called on the render thread outside an active render pass (e.g. from
      * {@code LightTexture#updateLightTexture}).
      */
@@ -48,23 +53,26 @@ public final class FullbrightController {
                 "voolkan Fullbright Lightmap",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
                 TextureFormat.RGBA8,
-                1, 1, 1, 1
+                LIGHTMAP_SIZE, LIGHTMAP_SIZE, 1, 1
         );
         GpuTextureView view = device.createTextureView(texture);
 
-        ByteBuffer pixel = MemoryUtil.memAlloc(4);
+        ByteBuffer pixels = MemoryUtil.memAlloc(LIGHTMAP_PIXELS * 4);
         try {
-            pixel.putInt(0xFFFFFFFF).flip();
+            for (int i = 0; i < LIGHTMAP_PIXELS; i++) {
+                pixels.putInt(0xFFFFFFFF);
+            }
+            pixels.flip();
             device.createCommandEncoder().writeToTexture(
                     texture,
-                    pixel,
+                    pixels,
                     NativeImage.Format.RGBA,
                     0, 0,
                     0, 0,
-                    1, 1
+                    LIGHTMAP_SIZE, LIGHTMAP_SIZE
             );
         } finally {
-            MemoryUtil.memFree(pixel);
+            MemoryUtil.memFree(pixels);
         }
 
         whiteTexture = texture;
@@ -72,7 +80,7 @@ public final class FullbrightController {
     }
 
     /**
-     * Returns the pre-allocated 1x1 white lightmap texture view, or {@code null} if not yet initialized.
+     * Returns the pre-allocated 16x16 white lightmap texture view, or {@code null} if not yet initialized.
      */
     @Nullable
     public static GpuTextureView getTextureView() {

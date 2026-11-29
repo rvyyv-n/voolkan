@@ -125,6 +125,18 @@ public class VOptionScreen extends Screen {
         }
     }
 
+    /**
+     * Called when a background no-overlay resource reload completes while this settings screen is
+     * open. Preserves staged edits, collapsible block states, and scroll offsets instead of
+     * rebuilding options from committed config.
+     */
+    public void onBackgroundReloadComplete() {
+        for (OptionPage page : this.optionPages) {
+            page.updateOptionStates();
+        }
+        this.updateState();
+    }
+
     private void computeLayout() {
         int btnHeight = VGuiConstants.WIDGET_HEIGHT;
         int bottomPad = 6;

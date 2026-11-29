@@ -90,10 +90,16 @@ public enum Preset {
         put("voolkan.options.chunkUploadBudget", 0, 0, 0, 0, 0);
 
         // Visuals & QoL — Clarity & Combat
+        put("voolkan.options.fullbright", null, null, false, false, null);
         put("voolkan.options.menuBlur", false, false, true, true, null);
+        put("voolkan.options.viewBobbingMode", null, null, 0, 0, null);
         put("voolkan.options.clearVoid", true, true, false, false, null);
         put("voolkan.options.lowFireOffset", 35, 35, 0, 0, null);
         put("voolkan.options.lowShieldOffset", 35, 35, 0, 0, null);
+        put("voolkan.options.showPumpkinOverlay", null, null, true, true, null);
+        put("voolkan.options.showPortalOverlay", null, null, true, true, null);
+        put("voolkan.options.showNauseaOverlay", null, null, true, true, null);
+        put("voolkan.options.showTotemAnimation", null, null, true, true, null);
 
         // Visuals & QoL — Fog Controls
         put("voolkan.options.fogTerrain", false, false, true, true, null);

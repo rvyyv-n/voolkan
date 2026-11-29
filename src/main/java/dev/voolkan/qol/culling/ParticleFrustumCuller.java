@@ -4,39 +4,48 @@
  */
 package dev.voolkan.qol.culling;
 
+import net.minecraft.client.particle.SingleQuadParticle;
+import net.minecraft.util.Mth;
 import net.vulkanmod.mixin.render.particle.ParticleAccessor;
 import org.joml.FrustumIntersection;
 
 /**
- * Zero-allocation sphere frustum culling for particles against the true camera origin.
+ * Zero-allocation sphere frustum culling for quad particles against the true camera origin.
  * <p>
- * Vanilla offsets the particle frustum 3 blocks behind the camera and tests a 0-radius point,
- * which lets particles behind the player slip through. Testing a bounding sphere centered on
- * the particle against the true camera position culls behind-camera particles while preventing
- * large billboard quads at screen edges from popping out prematurely.
+ * Evaluates each particle at its interpolated render position {@code lerp(partialTick, xo, x)}
+ * using a conservative radius derived from {@link SingleQuadParticle#getQuadSize(float)} and
+ * collision bounds so large or fast-moving billboard quads near screen edges never pop out.
  */
 public final class ParticleFrustumCuller {
 
-    /** Padding around billboard quads to account for camera-facing rotation and particle scale. */
+    /** Half-diagonal factor (sqrt(2)) for a rotated square billboard quad. */
+    private static final float QUAD_HALF_DIAG = 1.42F;
     private static final float BILLBOARD_PADDING = 0.25F;
 
     private ParticleFrustumCuller() {
     }
 
-    public static boolean isSphereVisible(
+    public static boolean isQuadVisible(
             FrustumIntersection intersection,
             double camX,
             double camY,
             double camZ,
-            ParticleAccessor particle
+            SingleQuadParticle particle,
+            ParticleAccessor acc,
+            float partialTick
     ) {
-        float halfW = particle.voolkan$getBbWidth() * 0.5F;
-        float halfH = particle.voolkan$getBbHeight() * 0.5F;
-        float radius = Math.max(halfW, halfH) + BILLBOARD_PADDING;
+        double ix = Mth.lerp(partialTick, acc.voolkan$getXo(), acc.voolkan$getX());
+        double iy = Mth.lerp(partialTick, acc.voolkan$getYo(), acc.voolkan$getY());
+        double iz = Mth.lerp(partialTick, acc.voolkan$getZo(), acc.voolkan$getZ());
+
+        float quadRadius = Math.abs(particle.getQuadSize(partialTick)) * QUAD_HALF_DIAG;
+        float boxRadius = Math.max(acc.voolkan$getBbWidth(), acc.voolkan$getBbHeight()) * 0.5F;
+        float radius = Math.max(quadRadius, boxRadius) + BILLBOARD_PADDING;
+
         return intersection.testSphere(
-                (float) (particle.voolkan$getX() - camX),
-                (float) (particle.voolkan$getY() + halfH - camY),
-                (float) (particle.voolkan$getZ() - camZ),
+                (float) (ix - camX),
+                (float) (iy - camY),
+                (float) (iz - camZ),
                 radius
         );
     }
