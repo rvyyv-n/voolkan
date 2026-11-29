@@ -78,6 +78,9 @@ public final class QolState {
     public static int decorativeEntityDistance = 64;
     public static double decorativeEntityDistanceSq = 64.0 * 64.0;
 
+    // Pass 22A: Bake-Time Item Model Hairline-Gap Fix (safe universal win, default ON per D1)
+    public static boolean modelGapFix = true;
+
     private QolState() {
     }
 
@@ -116,7 +119,6 @@ public final class QolState {
             forceCloseLoadingScreen = true;
             asyncPackScan = true;
             skipPackVersionWarnings = true;
-
             skipSelfPotionParticles = false;
             skipExplosionSmoke = false;
             skipRainSplashes = false;
@@ -137,6 +139,7 @@ public final class QolState {
             renderBeaconBeams = true;
             decorativeEntityDistance = 64;
             decorativeEntityDistanceSq = 64.0 * 64.0;
+            modelGapFix = true;
             return;
         }
 
@@ -170,7 +173,6 @@ public final class QolState {
         forceCloseLoadingScreen = config.forceCloseLoadingScreen;
         asyncPackScan = config.asyncPackScan;
         skipPackVersionWarnings = config.skipPackVersionWarnings;
-
         skipSelfPotionParticles = config.skipSelfPotionParticles;
         skipExplosionSmoke = config.skipExplosionSmoke;
         skipRainSplashes = config.skipRainSplashes;
@@ -198,5 +200,7 @@ public final class QolState {
 
         decorativeEntityDistance = Math.max(16, Math.min(128, config.decorativeEntityDistance));
         decorativeEntityDistanceSq = (double) decorativeEntityDistance * decorativeEntityDistance;
+
+        modelGapFix = config.modelGapFix;
     }
 }

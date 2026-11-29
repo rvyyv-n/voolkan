@@ -151,7 +151,8 @@
     "qol.ItemPickupParticleGroupMixin",
     "qol.WeatherDetailMixin",
     "qol.SkyDetailMixin",
-    "qol.BeaconBeamDetailMixin"
+    "qol.BeaconBeamDetailMixin",
+    "qol.ItemModelGeneratorMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -6,7 +6,7 @@ package net.vulkanmod.config;
  * add the renderPath, lowLatency, swapChainImages, pipelineCache, backgroundFps, batteryFps, worldScale, blockEntityDistance,
  * chunkUploadBudget, maxParticles, presentMode (with adaptiveVsync migration), miniHud, miniHudCorner, pauseOnMinimize,
  * backgroundVolume, visual clarity, camera/overlay QoL, fast reload/loading suite, particle filters/culling, detail toggles,
- * cullLeaves, decorativeEntityDistance, macNativeFullscreen, and macReduceResolution options, and apply macOS fresh-config defaults.
+ * cullLeaves, decorativeEntityDistance, modelGapFix, macNativeFullscreen, and macReduceResolution options, and apply macOS fresh-config defaults.
  */
 
 import com.google.gson.Gson;
@@ -146,6 +146,8 @@ public class Config {
     public boolean renderBeaconBeams = true;
     /** Maximum render distance for Item Frames and Armor Stands in blocks (16..128); 64 = vanilla default. */
     public int decorativeEntityDistance = 64;
+    /** Close sub-pixel hairline gaps on generated 2D item models at bake time (zero render cost). */
+    public boolean modelGapFix = true;
     /** Excluded from JSON by Modifier.PRIVATE: true when a v1.5 config with adaptiveVsync=true awaits VSync state. */
     private boolean pendingAdaptiveVsyncMigration = false;
     /** Opt out of Windows fullscreen exclusive / independent flip via VK_EXT_full_screen_exclusive (for capture compatibility). */
