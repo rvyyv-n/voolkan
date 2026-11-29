@@ -3,11 +3,12 @@ package net.vulkanmod.config.gui.widget;
 /*
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
- * add per-option inline reset button and right-click reset support, clipped/scrolling labels for narrow layouts,
- * and allow hovering inactive/read-only rows to display tooltips.
+ * add per-option inline reset button and right-click reset support, modified-from-default indicator dot,
+ * clipped/scrolling labels for narrow layouts, and allow hovering inactive/read-only rows to display tooltips.
  */
 
 import dev.voolkan.gui.OptionResetControl;
+import dev.voolkan.gui.PageDefaults;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.narration.NarratableEntry;
@@ -82,6 +83,14 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
         }
 
         int labelX = this.x + 8;
+        if (PageDefaults.isModifiedFromDefault(this.option)) {
+            int dotSize = 4;
+            int dotX = this.x + 4;
+            int dotY = this.y + (this.height - dotSize) / 2;
+            int dotColor = this.option.isChanged() ? 0xFFFFB020 : 0xFFE05252;
+            GuiRenderer.fill(dotX, dotY, dotX + dotSize, dotY + dotSize, dotColor);
+            labelX = this.x + 11;
+        }
         int labelMaxWidth = Math.max(20, OptionResetControl.getLabelRightEdge(this) - labelX);
         GuiRenderer.drawScrollingLeftString(
                 textRenderer,

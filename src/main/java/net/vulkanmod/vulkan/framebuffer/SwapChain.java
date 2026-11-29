@@ -4,12 +4,14 @@ package net.vulkanmod.vulkan.framebuffer;
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
  * configurable swapchain image count; BGRA swapchain format preferred over RGBA; log readable swapchain configuration via StartupLog;
- * macOS/MoltenVK present-mode and image-count clamps, Adaptive VSync (FIFO_RELAXED) support/selection, and MemoryStack fix in getExtent.
+ * macOS/MoltenVK present-mode and image-count clamps, unified Present Mode selection/caching, MemoryStack fix in getExtent,
+ * and VK_IMAGE_USAGE_TRANSFER_SRC_BIT capability check for spec-valid async screenshot readbacks.
  */
 
 import dev.voolkan.compat.MacPerfOpts;
 import dev.voolkan.compat.StartupLog;
 import dev.voolkan.macos.MacosWindowUtil;
+import dev.voolkan.qol.PresentModeOption;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
 import net.vulkanmod.Initializer;
 import net.vulkanmod.config.Platform;
@@ -53,6 +55,10 @@ public class SwapChain extends Framebuffer {
     }
 
     private static volatile boolean adaptiveVsyncSupported = false;
+    private static volatile PresentModeOption[] supportedPresentModes = new PresentModeOption[]{
+            PresentModeOption.AUTO,
+            PresentModeOption.FIFO
+    };
 
     private final Long2ReferenceOpenHashMap<long[]> FBO_map = new Long2ReferenceOpenHashMap<>();
 
@@ -65,6 +71,7 @@ public class SwapChain extends Framebuffer {
     private volatile int activePresentMode = VK_PRESENT_MODE_FIFO_KHR;
     private boolean hasImages = false;
     private boolean acquired = false;
+    private boolean supportsTransferSrc = false;
 
     public SwapChain() {
         this.attachmentCount = 2;
@@ -134,7 +141,7 @@ public class SwapChain extends Framebuffer {
             this.activePresentMode = presentMode;
             VkExtent2D extent = getExtent(surfaceProperties.capabilities);
 
-            if (extent.width() == 0 && extent.height() == 0) {
+            if (extent.width() <= 0 || extent.height() <= 0) {
                 if (this.swapChainId != VK_NULL_HANDLE) {
                     this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
                     vkDestroySwapchainKHR(device, this.swapChainId, null);
@@ -146,6 +153,7 @@ public class SwapChain extends Framebuffer {
                 this.height = 0;
                 this.hasImages = false;
                 this.acquired = false;
+                this.supportsTransferSrc = false;
                 return;
             }
 
@@ -187,7 +195,13 @@ public class SwapChain extends Framebuffer {
             createInfo.imageColorSpace(surfaceFormat.colorSpace());
             createInfo.imageExtent(extent);
             createInfo.imageArrayLayers(1);
-            createInfo.imageUsage(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+            boolean transferSrcSupported = (surfaceProperties.capabilities.supportedUsageFlags() & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+            this.supportsTransferSrc = transferSrcSupported;
+            int imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+            if (transferSrcSupported) {
+                imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            }
+            createInfo.imageUsage(imageUsage);
 
             Queue.QueueFamilyIndices indices = Queue.getQueueFamilies();
 
@@ -251,7 +265,7 @@ public class SwapChain extends Framebuffer {
                 long imageId = pSwapchainImages.get(i);
                 long imageView = VulkanImage.createImageView(imageId, this.format, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1);
 
-                VulkanImage image = new VulkanImage("Swapchain", imageId, this.format, 1, this.width, this.height, 4, 0, imageView);
+                VulkanImage image = new VulkanImage("Swapchain", imageId, this.format, 1, this.width, this.height, 4, imageUsage, imageView);
                 long samplerId = SamplerManager.getSampler(true, true, 0);
                 image.setSampler(samplerId);
                 this.swapChainImages.add(image);
@@ -383,21 +397,28 @@ public class SwapChain extends Framebuffer {
     }
 
     private int getPresentMode(IntBuffer availablePresentModes) {
-        boolean hasFifoRelaxed = !isMacOrMoltenVK()
-                && containsPresentMode(availablePresentModes, VK_PRESENT_MODE_FIFO_RELAXED_KHR);
-        adaptiveVsyncSupported = hasFifoRelaxed;
+        updateSupportedPresentModes(availablePresentModes);
 
-        int requestedMode;
-        if (vsync) {
-            boolean wantAdaptive = Initializer.CONFIG != null && Initializer.CONFIG.adaptiveVsync;
-            requestedMode = (wantAdaptive && hasFifoRelaxed)
-                    ? VK_PRESENT_MODE_FIFO_RELAXED_KHR
-                    : VK_PRESENT_MODE_FIFO_KHR;
-        } else {
-            requestedMode = defUncappedMode;
+        PresentModeOption rawConfigured = PresentModeOption.AUTO;
+        if (Initializer.CONFIG != null && !Initializer.CONFIG.isPendingAdaptiveVsyncMigration()) {
+            rawConfigured = PresentModeOption.fromConfig(Initializer.CONFIG.presentMode);
         }
 
-        if (isMacOrMoltenVK() && requestedMode == VK_PRESENT_MODE_MAILBOX_KHR) {
+        PresentModeOption configured = resolveConfiguredPresentMode(rawConfigured);
+        if (rawConfigured != configured) {
+            Initializer.LOGGER.warn("Present mode {} is not supported on this device/platform: falling back to Auto",
+                    getDisplayModeString(rawConfigured.vkMode()));
+        }
+
+        int requestedMode;
+        if (configured == PresentModeOption.AUTO) {
+            requestedMode = vsync ? VK_PRESENT_MODE_FIFO_KHR : defUncappedMode;
+        } else {
+            requestedMode = configured.vkMode();
+        }
+
+        if (isMacOrMoltenVK()
+                && (requestedMode == VK_PRESENT_MODE_MAILBOX_KHR || requestedMode == VK_PRESENT_MODE_FIFO_RELAXED_KHR)) {
             requestedMode = VK_PRESENT_MODE_FIFO_KHR;
         }
 
@@ -411,6 +432,44 @@ public class SwapChain extends Framebuffer {
 
         Initializer.LOGGER.warn("Requested mode not supported: " + getDisplayModeString(requestedMode) + ": using FIFO present mode");
         return VK_PRESENT_MODE_FIFO_KHR;
+    }
+
+    /**
+     * Resolves a configured present mode against the current device/platform's supported modes,
+     * falling back to {@link PresentModeOption#AUTO} when unsupported so UI and swapchain agree.
+     */
+    public static PresentModeOption resolveConfiguredPresentMode(String rawConfig) {
+        return resolveConfiguredPresentMode(PresentModeOption.fromConfig(rawConfig));
+    }
+
+    public static PresentModeOption resolveConfiguredPresentMode(PresentModeOption configured) {
+        if (configured == null || configured == PresentModeOption.AUTO) {
+            return PresentModeOption.AUTO;
+        }
+        return isPresentModeSupported(configured) ? configured : PresentModeOption.AUTO;
+    }
+
+    private static void updateSupportedPresentModes(IntBuffer availablePresentModes) {
+        boolean mac = isMacOrMoltenVK();
+        List<PresentModeOption> modes = new ArrayList<>(5);
+        modes.add(PresentModeOption.AUTO);
+
+        if (containsPresentMode(availablePresentModes, VK_PRESENT_MODE_IMMEDIATE_KHR)) {
+            modes.add(PresentModeOption.IMMEDIATE);
+        }
+        if (!mac && containsPresentMode(availablePresentModes, VK_PRESENT_MODE_MAILBOX_KHR)) {
+            modes.add(PresentModeOption.MAILBOX);
+        }
+        // FIFO is guaranteed by the Vulkan specification.
+        modes.add(PresentModeOption.FIFO);
+
+        boolean hasFifoRelaxed = !mac && containsPresentMode(availablePresentModes, VK_PRESENT_MODE_FIFO_RELAXED_KHR);
+        if (hasFifoRelaxed) {
+            modes.add(PresentModeOption.FIFO_RELAXED);
+        }
+
+        adaptiveVsyncSupported = hasFifoRelaxed;
+        supportedPresentModes = modes.toArray(new PresentModeOption[0]);
     }
 
     private static boolean containsPresentMode(IntBuffer availablePresentModes, int targetMode) {
@@ -521,6 +580,10 @@ public class SwapChain extends Framebuffer {
         return this.hasImages;
     }
 
+    public boolean supportsTransferSrc() {
+        return this.supportsTransferSrc;
+    }
+
     public boolean isAcquired() {
         return this.acquired;
     }
@@ -543,6 +606,23 @@ public class SwapChain extends Framebuffer {
 
     public static boolean isAdaptiveVsyncSupported() {
         return adaptiveVsyncSupported;
+    }
+
+    /** Returns driver-supported present mode options (always includes {@link PresentModeOption#AUTO} and {@code FIFO}, clamped on macOS/MoltenVK). */
+    public static PresentModeOption[] getSupportedPresentModes() {
+        return supportedPresentModes.clone();
+    }
+
+    public static boolean isPresentModeSupported(PresentModeOption mode) {
+        if (mode == null) {
+            return false;
+        }
+        for (PresentModeOption supported : supportedPresentModes) {
+            if (supported == mode) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public int getActivePresentMode() {

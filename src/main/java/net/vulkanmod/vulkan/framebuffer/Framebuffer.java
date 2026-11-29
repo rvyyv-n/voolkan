@@ -48,6 +48,7 @@ public class Framebuffer {
     private record FramebufferKey(RenderPass renderPass, int level, long colorView, long depthView) {}
 
     private final Map<FramebufferKey, Long> renderpassToFramebufferMap = new HashMap<>();
+    private RenderPass[] resumeLoadPasses;
     private RenderPass cachedFbRenderPass;
     private int cachedFbLevel = -1;
     private long cachedFbColorView;
@@ -247,9 +248,54 @@ public class Framebuffer {
 
 
         renderpassToFramebufferMap.clear();
+        if (this.resumeLoadPasses != null) {
+            for (int i = 0; i < this.resumeLoadPasses.length; i++) {
+                if (this.resumeLoadPasses[i] != null) {
+                    this.resumeLoadPasses[i].cleanUp();
+                    this.resumeLoadPasses[i] = null;
+                }
+            }
+        }
         this.cachedFbRenderPass = null;
         this.cachedFbLevel = -1;
         this.cachedFbId = 0L;
+    }
+
+    /**
+     * Returns a cached {@code LOAD_OP_LOAD / STORE_OP_STORE} render pass matching the attachments of
+     * {@code original} so an interrupted offscreen pass can be resumed without clearing prior draws.
+     */
+    public RenderPass getOrCreateResumeLoadPass(RenderPass original) {
+        boolean wantColor = this.hasColorAttachment && (original == null || original.getColorFormat() != 0);
+        boolean wantDepth = this.hasDepthAttachment && (original == null || original.getDepthFormat() != 0);
+        int key = (wantColor ? 1 : 0) | (wantDepth ? 2 : 0);
+        if (key == 0) {
+            return original;
+        }
+        if (this.resumeLoadPasses == null) {
+            this.resumeLoadPasses = new RenderPass[4];
+        }
+        RenderPass pass = this.resumeLoadPasses[key];
+        if (pass == null) {
+            RenderPass.Builder builder = RenderPass.builder(this);
+            if (wantColor && builder.getColorAttachmentInfo() != null) {
+                builder.getColorAttachmentInfo()
+                       .setOps(VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE)
+                       .setFinalLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            } else {
+                builder.dropColorAttachment();
+            }
+            if (wantDepth && builder.getDepthAttachmentInfo() != null) {
+                builder.getDepthAttachmentInfo()
+                       .setOps(VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE)
+                       .setFinalLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            } else {
+                builder.dropDepthAttachment();
+            }
+            pass = builder.build();
+            this.resumeLoadPasses[key] = pass;
+        }
+        return pass;
     }
 
     public void setLevel(int level) {

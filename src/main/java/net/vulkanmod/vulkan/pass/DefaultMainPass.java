@@ -11,6 +11,7 @@ import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import dev.voolkan.compat.MacPerfOpts;
 import dev.voolkan.compat.TileGpuOpts;
+import dev.voolkan.qol.screenshot.AsyncScreenshotManager;
 import dev.voolkan.render.WorldScale;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -237,6 +238,10 @@ public class DefaultMainPass implements MainPass {
         this.pendingInitialClearDepth = false;
         this.mainDepthCleanAtOne = false;
         this.mainColorNeedsReuseBarrier = false;
+
+        // Record deferred main-target async screenshots after WorldScale resolution, swapchain
+        // acquisition, and any empty-frame clear, right before transitioning to PRESENT_SRC_KHR.
+        AsyncScreenshotManager.recordDeferredMainCaptures();
 
         if (this.mainFramebuffer == Renderer.getInstance().getSwapChain()) {
             try (MemoryStack stack = MemoryStack.stackPush()) {

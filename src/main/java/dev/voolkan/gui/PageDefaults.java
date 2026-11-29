@@ -4,6 +4,8 @@
  */
 package dev.voolkan.gui;
 
+import dev.voolkan.compat.RenderPath;
+import dev.voolkan.qol.PresentModeOption;
 import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.GraphicsPreset;
@@ -44,22 +46,20 @@ public final class PageDefaults {
     private static final Map<String, Object> DEFAULTS = new LinkedHashMap<>();
 
     static {
-        // Video — Display (Preset row is handled separately as a staging trigger)
+        // Video — Presets & Display
         DEFAULTS.put("vulkanmod.options.windowMode", WindowMode.WINDOWED);
         DEFAULTS.put("voolkan.options.macNativeFullscreen", false);
         DEFAULTS.put("voolkan.options.macReduceResolution", false);
-        DEFAULTS.put("voolkan.options.worldScale", 100);
 
-        // Video — Latency
+        // Video — Latency & Sync
+        DEFAULTS.put("voolkan.options.presentMode", PresentModeOption.AUTO);
         DEFAULTS.put("options.vsync", true);
-        DEFAULTS.put("voolkan.options.adaptiveVsync", false);
         DEFAULTS.put("options.framerateLimit", 120);
         DEFAULTS.put("options.inactivityFpsLimit", InactivityFpsLimit.AFK);
-        DEFAULTS.put("voolkan.options.backgroundFps", 30);
-        DEFAULTS.put("voolkan.options.batteryFps", 0);
         DEFAULTS.put("vulkanmod.options.lowLatency", false);
         DEFAULTS.put("vulkanmod.options.frameQueue", 2);
         DEFAULTS.put("vulkanmod.options.swapChainImages", 0);
+        DEFAULTS.put("voolkan.options.disallowFullscreenExclusive", false);
 
         // Video — Interface
         DEFAULTS.put("options.guiScale", 0);
@@ -67,42 +67,104 @@ public final class PageDefaults {
         DEFAULTS.put("options.attackIndicator", AttackIndicatorStatus.CROSSHAIR);
         DEFAULTS.put("options.autosaveIndicator", true);
 
-        // Graphics
+        // Video — Dynamic FPS
+        DEFAULTS.put("voolkan.options.backgroundFps", 30);
+        DEFAULTS.put("voolkan.options.pauseOnMinimize", false);
+        DEFAULTS.put("voolkan.options.backgroundVolume", 100);
+        DEFAULTS.put("voolkan.options.batteryFps", 0);
+
+        // Graphics — Distance & Lighting
         DEFAULTS.put("options.renderDistance", 12);
         DEFAULTS.put("options.simulationDistance", 12);
         DEFAULTS.put("options.prioritizeChunkUpdates", PrioritizeChunkUpdates.NONE);
         DEFAULTS.put("options.graphics.preset", GraphicsPreset.FANCY);
-        DEFAULTS.put("options.textureFiltering", TextureFilteringMethod.NONE);
-        DEFAULTS.put("options.maxAnisotropy", 2);
-        DEFAULTS.put("options.particles", ParticleStatus.ALL);
-        DEFAULTS.put("voolkan.options.maxParticles", 0);
-        DEFAULTS.put("options.renderClouds", CloudStatus.FANCY);
-        DEFAULTS.put("options.renderCloudsDistance", 128);
-        DEFAULTS.put("options.cutoutLeaves", true);
-        DEFAULTS.put("options.chunkFade", 15);
         DEFAULTS.put("options.ao", LightMode.SMOOTH);
         DEFAULTS.put("options.biomeBlendRadius", 2);
+        DEFAULTS.put("options.mipmapLevels", 4);
+        DEFAULTS.put("options.textureFiltering", TextureFilteringMethod.NONE);
+        DEFAULTS.put("options.maxAnisotropy", 2);
         DEFAULTS.put("options.entityShadows", true);
         DEFAULTS.put("options.entityDistanceScaling", 4);
-        DEFAULTS.put("voolkan.options.blockEntityDistance", 64);
-        DEFAULTS.put("options.mipmapLevels", 4);
-        DEFAULTS.put("options.weatherRadius", 10);
+        DEFAULTS.put("options.chunkFade", 15);
+        DEFAULTS.put("options.cutoutLeaves", true);
         DEFAULTS.put("options.vignette", true);
+        DEFAULTS.put("vulkanmod.options.textureAnimations", true);
+        DEFAULTS.put("options.particles", ParticleStatus.ALL);
 
-        // Optimizations
+        // Graphics — Sky & Details
+        DEFAULTS.put("options.renderClouds", CloudStatus.FANCY);
+        DEFAULTS.put("options.renderCloudsDistance", 128);
+        DEFAULTS.put("voolkan.options.renderWeather", true);
+        DEFAULTS.put("options.weatherRadius", 10);
+        DEFAULTS.put("voolkan.options.renderSky", true);
+        DEFAULTS.put("voolkan.options.renderSunMoon", true);
+        DEFAULTS.put("voolkan.options.renderStars", true);
+        DEFAULTS.put("voolkan.options.renderBeaconBeams", true);
+
+        // Performance — Culling & Resolution
+        DEFAULTS.put("voolkan.options.worldScale", 100);
         DEFAULTS.put("vulkanmod.options.advCulling", 2);
         DEFAULTS.put("vulkanmod.options.entityCulling", true);
-        DEFAULTS.put("vulkanmod.options.uniqueOpaqueLayer", !Platform.isMacOS());
         DEFAULTS.put("vulkanmod.options.backfaceCulling", true);
-        DEFAULTS.put("vulkanmod.options.indirectDraw", !Platform.isMacOS());
-        DEFAULTS.put("voolkan.options.chunkUploadBudget", 0);
+        DEFAULTS.put("voolkan.options.cullLeaves", false);
+        DEFAULTS.put("voolkan.options.blockEntityDistance", 64);
+        DEFAULTS.put("voolkan.options.decorativeEntityDistance", 64);
 
-        // Other
+        // Performance — Advanced Engine
+        DEFAULTS.put("vulkanmod.options.indirectDraw", !Platform.isMacOS());
+        DEFAULTS.put("vulkanmod.options.uniqueOpaqueLayer", !Platform.isMacOS());
+        DEFAULTS.put("voolkan.options.chunkUploadBudget", 0);
         DEFAULTS.put("vulkanmod.options.builderThreads", 0);
-        DEFAULTS.put("vulkanmod.options.textureAnimations", true);
-        DEFAULTS.put("voolkan.options.showFrameTimeF3", true);
         DEFAULTS.put("vulkanmod.options.wayland", false);
+
+        // Visuals & QoL — Clarity & Camera
+        DEFAULTS.put("voolkan.options.fullbright", false);
+        DEFAULTS.put("voolkan.options.zoomSmooth", true);
+        DEFAULTS.put("voolkan.options.zoomFactor", 4);
+        DEFAULTS.put("voolkan.options.menuBlur", true);
+        DEFAULTS.put("voolkan.options.viewBobbingMode", 0);
+        DEFAULTS.put("voolkan.options.clearVoid", false);
+
+        // Visuals & QoL — Combat & Reloads
+        DEFAULTS.put("voolkan.options.lowFireOffset", 0);
+        DEFAULTS.put("voolkan.options.lowShieldOffset", 0);
+        DEFAULTS.put("voolkan.options.showPumpkinOverlay", true);
+        DEFAULTS.put("voolkan.options.showPortalOverlay", true);
+        DEFAULTS.put("voolkan.options.showNauseaOverlay", true);
+        DEFAULTS.put("voolkan.options.showTotemAnimation", true);
+        DEFAULTS.put("voolkan.options.noOverlayReload", true);
+        DEFAULTS.put("voolkan.options.fadeless", true);
+        DEFAULTS.put("voolkan.options.fastLanguageReload", true);
+        DEFAULTS.put("voolkan.options.forceCloseLoadingScreen", true);
+        DEFAULTS.put("voolkan.options.asyncPackScan", true);
+        DEFAULTS.put("voolkan.options.skipPackVersionWarnings", true);
+        DEFAULTS.put("voolkan.options.modelGapFix", true);
+
+        // Visuals & QoL — Fog Controls
+        DEFAULTS.put("voolkan.options.fogTerrain", true);
+        DEFAULTS.put("voolkan.options.fogWater", true);
+        DEFAULTS.put("voolkan.options.fogLava", true);
+        DEFAULTS.put("voolkan.options.fogNether", true);
+        DEFAULTS.put("voolkan.options.fogDistanceScale", 100);
+
+        // Visuals & QoL — Particle Filters
+        DEFAULTS.put("voolkan.options.skipSelfPotionParticles", false);
+        DEFAULTS.put("voolkan.options.skipExplosionSmoke", false);
+        DEFAULTS.put("voolkan.options.skipRainSplashes", false);
+        DEFAULTS.put("voolkan.options.skipBlockBreakParticles", false);
+        DEFAULTS.put("voolkan.options.skipCritFlameParticles", false);
+        DEFAULTS.put("voolkan.options.particleFrustumCulling", false);
+        DEFAULTS.put("voolkan.options.maxParticles", 0);
+
+        // System — Hardware & Cache
         DEFAULTS.put("vulkanmod.options.deviceSelector", -1);
+        DEFAULTS.put("voolkan.options.renderPath", RenderPath.Request.AUTO);
+        DEFAULTS.put("voolkan.options.pipelineCache", true);
+        DEFAULTS.put("voolkan.options.asyncScreenshots", true);
+        DEFAULTS.put("voolkan.options.copyScreenshotToClipboard", false);
+        DEFAULTS.put("voolkan.options.miniHud", false);
+        DEFAULTS.put("voolkan.options.miniHudCorner", 0);
+        DEFAULTS.put("voolkan.options.showFrameTimeF3", true);
     }
 
     private PageDefaults() {
@@ -146,6 +208,14 @@ public final class PageDefaults {
         }
         Object defaultVal = getDefault(option);
         return defaultVal != null && !Objects.equals(option.getNewValue(), defaultVal);
+    }
+
+    /** Returns true when {@code option} should display the modified-from-default indicator dot. */
+    public static boolean isModifiedFromDefault(Option<?> option) {
+        if (option == null || option instanceof InfoOption) {
+            return false;
+        }
+        return canReset(option);
     }
 
     /** Stages the platform-aware default onto a single active option. Returns true if its staged value changed. */
@@ -213,7 +283,10 @@ public final class PageDefaults {
 
         for (var block : page.optionBlocks) {
             for (Option<?> option : block.options()) {
-                if (!isResettable(option) || !option.isActive()) {
+                // Include conditionally hidden child options (!isVisible()) while skipping visible
+                // hardware-disabled options (isVisible() && !isActive(), e.g. unsupported indirectDraw).
+                boolean eligible = option.isActive() || !option.isVisible();
+                if (!isResettable(option) || !eligible) {
                     continue;
                 }
 
@@ -231,11 +304,9 @@ public final class PageDefaults {
     }
 
     /**
-     * Stages default values onto every active registered option on {@code page}.
-     * Snapshots initially active options before Pass 0 so dependent options deactivated mid-pass
-     * (e.g. Max Anisotropy when Texture Filtering resets to NONE) still restore their defaults,
-     * and runs a second pass for newly activated dependent options (e.g. Adaptive VSync when VSync
-     * resets to ON).
+     * Stages default values onto every eligible registered option on {@code page}, including
+     * conditionally hidden dependent controls (e.g. Mini-HUD Corner while Mini-HUD is off) so
+     * re-enabling the parent reveals a clean default, while still skipping hardware-locked options.
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static int restore(OptionPage page) {
@@ -243,11 +314,11 @@ public final class PageDefaults {
             return 0;
         }
 
-        Set<Option<?>> initiallyActive = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Option<?>> initiallyEligible = Collections.newSetFromMap(new IdentityHashMap<>());
         for (var block : page.optionBlocks) {
             for (Option<?> option : block.options()) {
-                if (option.isActive()) {
-                    initiallyActive.add(option);
+                if (option.isActive() || !option.isVisible()) {
+                    initiallyEligible.add(option);
                 }
             }
         }
@@ -261,7 +332,9 @@ public final class PageDefaults {
                         option.syncFromSupplier();
                         continue;
                     }
-                    boolean eligible = option.isActive() || (pass == 0 && initiallyActive.contains(option));
+                    boolean eligible = option.isActive()
+                            || !option.isVisible()
+                            || (pass == 0 && initiallyEligible.contains(option));
                     if (!eligible || !isResettable(option)) {
                         continue;
                     }

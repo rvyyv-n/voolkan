@@ -3,7 +3,7 @@ package net.vulkanmod.vulkan.memory;
 /*
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
- * format VMA heap budget lines for the F3 debug screen.
+ * format VMA heap budget lines for the F3 debug screen and compact Mini-HUD VRAM/UMA line.
  */
 
 import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
@@ -405,6 +405,24 @@ public class MemoryManager {
             }
 
             return List.of(gpuLine);
+        }
+    }
+
+    /** Formats a compact VRAM/UMA usage line for the Mini-HUD (intended to be called on a 500 ms cadence). */
+    public String getCompactVramLine() {
+        if (MemoryTypes.GPU_MEM == null || DeviceManager.memoryProperties == null) {
+            return "";
+        }
+
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VmaBudget.Buffer vmaBudgets = VmaBudget.calloc(DeviceManager.memoryProperties.memoryHeapCount(), stack);
+            vmaGetHeapBudgets(ALLOCATOR, vmaBudgets);
+
+            int gpuHeapIdx = MemoryTypes.GPU_MEM.vkMemoryType.heapIndex();
+            VmaBudget gpuBudget = vmaBudgets.get(gpuHeapIdx);
+            String label = MemoryTypes.isUnifiedMemory() ? "UMA" : "VRAM";
+            return String.format(Locale.ROOT, "%s %d/%d MB",
+                    label, bytesInMb(gpuBudget.usage()), bytesInMb(gpuBudget.budget()));
         }
     }
 }

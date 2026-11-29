@@ -4,6 +4,7 @@
  */
 package net.vulkanmod.mixin.debug;
 
+import dev.voolkan.latency.DynamicFpsController;
 import dev.voolkan.telemetry.FrameTimeTracker;
 import net.minecraft.client.gui.components.DebugScreenOverlay;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,6 +17,9 @@ public class DebugScreenOverlayM {
 
     @Inject(method = "logFrameDuration(J)V", at = @At("HEAD"))
     private void onLogFrameDuration(long durationNs, CallbackInfo ci) {
+        if (DynamicFpsController.consumeSkipFrameTimeSample()) {
+            return;
+        }
         FrameTimeTracker.recordFrame(durationNs);
     }
 }

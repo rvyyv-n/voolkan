@@ -10,6 +10,15 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(Particle.class)
 public interface ParticleAccessor {
+    @Accessor("xo")
+    double voolkan$getXo();
+
+    @Accessor("yo")
+    double voolkan$getYo();
+
+    @Accessor("zo")
+    double voolkan$getZo();
+
     @Accessor("x")
     double voolkan$getX();
 
@@ -18,4 +27,10 @@ public interface ParticleAccessor {
 
     @Accessor("z")
     double voolkan$getZ();
+
+    @Accessor("bbWidth")
+    float voolkan$getBbWidth();
+
+    @Accessor("bbHeight")
+    float voolkan$getBbHeight();
 }

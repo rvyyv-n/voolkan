@@ -3,10 +3,12 @@ package net.vulkanmod.render.chunk.build.renderer;
 /*
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
- * cache cullTest predicate and BlockRenderDispatcher, and avoid duplicate getChunkRenderType lookups.
+ * cache cullTest predicate and BlockRenderDispatcher, avoid duplicate getChunkRenderType lookups,
+ * and add native interior leaf-face culling via QolState.cullLeaves.
  */
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.voolkan.qol.QolState;
 import net.fabricmc.fabric.api.renderer.v1.mesh.ShadeMode;
 import net.fabricmc.fabric.api.util.TriState;
 import net.minecraft.client.Minecraft;
@@ -17,6 +19,7 @@ import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.SingleThreadedRandomSource;
 import net.minecraft.world.phys.Vec3;
@@ -90,6 +93,18 @@ public class BlockRenderer extends AbstractBlockRenderContext {
         this.prepareForBlock(blockState, blockPos, chunkLayer, blockState.getLightEmission() == 0);
 
         model.emitQuads(this.getEmitter(), renderRegion, blockPos, blockState, this.random, this.cullTest);
+    }
+
+    @Override
+    public boolean faceNotOccluded(BlockState blockState, Direction face) {
+        if (QolState.cullLeaves && blockState.getBlock() instanceof LeavesBlock) {
+            BlockPos adjPos = this.tempPos.setWithOffset(this.blockPos, face);
+            BlockState adjBlockState = this.renderRegion.getBlockState(adjPos);
+            if (adjBlockState.getBlock() instanceof LeavesBlock || adjBlockState.isSolidRender()) {
+                return false;
+            }
+        }
+        return super.faceNotOccluded(blockState, face);
     }
 
     @Override
