@@ -64,7 +64,6 @@ public enum Preset {
         put("options.textureFiltering", TextureFilteringMethod.NONE, TextureFilteringMethod.NONE, TextureFilteringMethod.NONE, TextureFilteringMethod.ANISOTROPIC, TextureFilteringMethod.NONE);
         put("options.maxAnisotropy", 1, 1, 1, 2, 1);
         put("options.particles", ParticleStatus.MINIMAL, ParticleStatus.DECREASED, ParticleStatus.DECREASED, ParticleStatus.ALL, ParticleStatus.DECREASED);
-        put("voolkan.options.maxParticles", 500, 250, 0, 0, 500);
         put("options.renderClouds", CloudStatus.OFF, CloudStatus.OFF, CloudStatus.FAST, CloudStatus.FANCY, CloudStatus.OFF);
         put("options.renderCloudsDistance", 2, 2, 32, 64, null);
         put("options.cutoutLeaves", false, false, true, true, true);
@@ -73,17 +72,54 @@ public enum Preset {
         put("options.biomeBlendRadius", 0, 0, 2, 4, 2);
         put("options.entityShadows", false, false, true, true, false);
         put("options.entityDistanceScaling", 2, 4, 4, 6, 4);
-        put("voolkan.options.blockEntityDistance", 16, 48, 64, 64, 32);
         put("options.mipmapLevels", 0, 2, 2, 4, 2);
+        put("voolkan.options.renderWeather", null, null, true, true, null);
         put("options.weatherRadius", 3, 3, 5, 8, 3);
         put("options.vignette", false, false, true, true, true);
+        put("vulkanmod.options.textureAnimations", false, true, true, true, true);
+        put("voolkan.options.renderSky", null, null, true, true, null);
+        put("voolkan.options.renderSunMoon", null, null, true, true, null);
+        put("voolkan.options.renderStars", null, null, true, true, null);
+        put("voolkan.options.renderBeaconBeams", null, null, true, true, null);
 
-        // Optimizations
+        // Performance
         put("vulkanmod.options.advCulling", 1, 1, 2, 3, 2);
+        put("voolkan.options.cullLeaves", true, false, false, false, true);
+        put("voolkan.options.blockEntityDistance", 16, 48, 64, 64, 32);
+        put("voolkan.options.decorativeEntityDistance", 24, 48, 64, 64, 32);
         put("voolkan.options.chunkUploadBudget", 0, 0, 0, 0, 0);
 
-        // Other
-        put("vulkanmod.options.textureAnimations", false, true, true, true, true);
+        // Visuals & QoL — Clarity & Combat
+        put("voolkan.options.menuBlur", false, false, true, true, null);
+        put("voolkan.options.clearVoid", true, true, false, false, null);
+        put("voolkan.options.lowFireOffset", 35, 35, 0, 0, null);
+        put("voolkan.options.lowShieldOffset", 35, 35, 0, 0, null);
+
+        // Visuals & QoL — Fog Controls
+        put("voolkan.options.fogTerrain", false, false, true, true, null);
+        put("voolkan.options.fogWater", null, null, true, true, null);
+        put("voolkan.options.fogLava", null, null, true, true, null);
+        put("voolkan.options.fogNether", null, null, true, true, null);
+        put("voolkan.options.fogDistanceScale", null, null, 100, 100, null);
+
+        // Visuals & QoL — Particle Filters
+        put("voolkan.options.skipSelfPotionParticles", true, true, false, false, null);
+        put("voolkan.options.skipExplosionSmoke", true, true, false, false, null);
+        put("voolkan.options.skipRainSplashes", true, false, false, false, null);
+        put("voolkan.options.skipBlockBreakParticles", null, null, false, false, null);
+        put("voolkan.options.skipCritFlameParticles", null, null, false, false, null);
+        put("voolkan.options.particleFrustumCulling", true, true, false, false, true);
+        put("voolkan.options.maxParticles", 500, 250, 0, 0, 500);
+
+        // Universal safe speed wins remain enabled across Balanced/Quality/Performance/Competitive
+        put("voolkan.options.modelGapFix", true, true, true, true, null);
+        put("voolkan.options.asyncScreenshots", true, true, true, true, null);
+        put("voolkan.options.noOverlayReload", true, true, true, true, null);
+        put("voolkan.options.fadeless", true, true, true, true, null);
+        put("voolkan.options.fastLanguageReload", true, true, true, true, null);
+        put("voolkan.options.forceCloseLoadingScreen", true, true, true, true, null);
+        put("voolkan.options.asyncPackScan", true, true, true, true, null);
+        put("voolkan.options.skipPackVersionWarnings", true, true, true, true, null);
     }
 
     private final String key;

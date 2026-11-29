@@ -4,18 +4,23 @@ package net.vulkanmod.config.gui;
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
  * fix live-offset hit-testing and hover bounds, widen scrollbar drag area, guard compact-height scrollbar clamping,
- * support right-click option reset forwarding, forward keyboard events to focused widgets, and pad bottom scroll reach.
+ * support right-click option reset forwarding, forward keyboard events to focused widgets, pad bottom scroll reach,
+ * and support collapsible OptionBlock groups with live summaries and conditional option visibility.
  */
 
 import com.mojang.blaze3d.opengl.GlStateManager;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.vulkanmod.config.gui.render.GuiRenderer;
+import net.vulkanmod.config.gui.util.VGuiConstants;
 import net.vulkanmod.config.gui.widget.OptionWidget;
 import net.vulkanmod.config.gui.widget.RangeOptionWidget;
 import net.vulkanmod.config.gui.widget.VAbstractWidget;
@@ -23,13 +28,22 @@ import net.vulkanmod.config.option.Option;
 import net.vulkanmod.vulkan.util.ColorUtil;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 public class VOptionList extends GuiElement {
     private static final int SCROLLBAR_HIT_WIDTH = 6;
     private static final int BOTTOM_SCROLL_PADDING = 8;
+    private static final int COLLAPSIBLE_HEADER_HEIGHT = 20;
 
     private final List<Entry> children = new ObjectArrayList<>();
+    private OptionBlock[] sourceBlocks;
+    private final Map<OptionBlock, Boolean> expandedState = new IdentityHashMap<>();
+    private final List<Option<?>> trackedOptions = new ObjectArrayList<>();
+    private boolean[] lastVisibleSnapshot = new boolean[0];
+    private boolean showHiddenOptions = false;
     boolean scrolling = false;
     float scrollAmount = 0.0f;
     int itemWidth;
@@ -57,29 +71,112 @@ public class VOptionList extends GuiElement {
         this.addEntry(new Entry(widget, this.itemMargin, null));
     }
 
+    public void setShowHiddenOptions(boolean showHiddenOptions) {
+        this.showHiddenOptions = showHiddenOptions;
+    }
+
     public void addAll(OptionBlock[] blocks) {
-        for (int b = 0; b < blocks.length; b++) {
-            OptionBlock block = blocks[b];
-            int x0 = this.x;
-            int width = this.itemWidth;
-            int height = this.itemHeight;
-
-            String title = block.title();
-            if (title != null && !title.isEmpty()) {
-                this.addEntry(new Entry(null, 8, title));
+        this.sourceBlocks = blocks;
+        this.trackedOptions.clear();
+        if (blocks != null) {
+            for (OptionBlock block : blocks) {
+                if (block.collapsible() && !this.expandedState.containsKey(block)) {
+                    this.expandedState.put(block, !block.defaultCollapsed());
+                }
+                for (Option<?> option : block.options()) {
+                    this.trackedOptions.add(option);
+                }
             }
+        }
+        this.lastVisibleSnapshot = new boolean[this.trackedOptions.size()];
+        this.rebuildEntries();
+    }
 
-            var options = block.options();
-            for (Option<?> option : options) {
-                int margin = this.itemMargin;
+    /** Rebuilds list entries if any option's conditional visibility changed, preserving scroll bounds. */
+    public void syncVisibility() {
+        if (this.sourceBlocks == null) {
+            return;
+        }
+        if (this.showHiddenOptions) {
+            for (Option<?> option : this.trackedOptions) {
                 OptionWidget<?> widget = option.getWidget();
-                widget.setDimensions(x0, 0, width, height);
-                this.addEntry(new Entry(widget, margin, null));
+                if (widget != null) {
+                    widget.visible = true;
+                }
+            }
+            return;
+        }
+        boolean changed = false;
+        int n = this.trackedOptions.size();
+        if (this.lastVisibleSnapshot.length != n) {
+            this.lastVisibleSnapshot = new boolean[n];
+            changed = true;
+        }
+        for (int i = 0; i < n; i++) {
+            boolean vis = this.trackedOptions.get(i).isVisible();
+            if (this.lastVisibleSnapshot[i] != vis) {
+                this.lastVisibleSnapshot[i] = vis;
+                changed = true;
+            }
+        }
+        if (changed) {
+            this.rebuildEntries();
+        }
+    }
+
+    public void rebuildEntries() {
+        this.clearEntries();
+        this.focused = null;
+        this.draggingEntry = null;
+
+        if (this.sourceBlocks == null) {
+            return;
+        }
+
+        int n = this.trackedOptions.size();
+        if (this.lastVisibleSnapshot.length != n) {
+            this.lastVisibleSnapshot = new boolean[n];
+        }
+        for (int i = 0; i < n; i++) {
+            this.lastVisibleSnapshot[i] = this.trackedOptions.get(i).isVisible();
+        }
+
+        int x0 = this.x;
+        int width = this.itemWidth;
+        int height = this.itemHeight;
+
+        for (int b = 0; b < this.sourceBlocks.length; b++) {
+            OptionBlock block = this.sourceBlocks[b];
+            boolean expanded = !block.collapsible() || Boolean.TRUE.equals(this.expandedState.get(block));
+
+            if (block.collapsible()) {
+                this.addEntry(Entry.collapsibleHeader(block, expanded, width, this.itemMargin));
+            } else {
+                String title = block.title();
+                if (title != null && !title.isEmpty()) {
+                    this.addEntry(new Entry(null, 8, title));
+                }
             }
 
-            int spacer = (b == blocks.length - 1) ? BOTTOM_SCROLL_PADDING : 10;
+            if (expanded) {
+                for (Option<?> option : block.options()) {
+                    if (!this.showHiddenOptions && !option.isVisible()) {
+                        continue;
+                    }
+                    OptionWidget<?> widget = option.getWidget();
+                    if (this.showHiddenOptions) {
+                        widget.visible = true;
+                    }
+                    widget.setDimensions(x0, 0, width, height);
+                    this.addEntry(new Entry(widget, this.itemMargin, null));
+                }
+            }
+
+            int spacer = (b == this.sourceBlocks.length - 1) ? BOTTOM_SCROLL_PADDING : 10;
             this.addEntry(new Entry(null, spacer, null));
         }
+
+        this.scrollAmount = (float) Mth.clamp(this.scrollAmount, 0.0, this.getMaxScroll());
     }
 
     private void addEntry(Entry entry) {
@@ -146,6 +243,13 @@ public class VOptionList extends GuiElement {
 
         if (this.isMouseOver(event.x(), event.y())) {
             Entry entry = this.getEntryAtPos(event.x(), event.y());
+            if (entry != null && entry.collapsibleBlock != null && event.button() == 0) {
+                boolean current = Boolean.TRUE.equals(this.expandedState.get(entry.collapsibleBlock));
+                this.expandedState.put(entry.collapsibleBlock, !current);
+                Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                this.rebuildEntries();
+                return true;
+            }
             if (entry != null && entry.mouseClicked(event, bl)) {
                 if (event.button() == 0) {
                     this.draggingEntry = entry;
@@ -262,13 +366,21 @@ public class VOptionList extends GuiElement {
         int rowTop = this.y - (int) this.getScrollAmount();
         for (var entry : this.children) {
             int totalH = entry.getTotalHeight();
-            VAbstractWidget widget = entry.widget;
-            if (widget != null) {
+            if (entry.collapsibleBlock != null) {
                 int visTop = Math.max(this.y, rowTop);
-                int visBottom = Math.min(this.y + this.height, rowTop + widget.height);
+                int visBottom = Math.min(this.y + this.height, rowTop + COLLAPSIBLE_HEADER_HEIGHT);
                 if (visBottom > visTop && y >= visTop && y < visBottom) {
-                    widget.y = rowTop;
                     return entry;
+                }
+            } else {
+                VAbstractWidget widget = entry.widget;
+                if (widget != null) {
+                    int visTop = Math.max(this.y, rowTop);
+                    int visBottom = Math.min(this.y + this.height, rowTop + widget.height);
+                    if (visBottom > visTop && y >= visTop && y < visBottom) {
+                        widget.y = rowTop;
+                        return entry;
+                    }
                 }
             }
             rowTop += totalH;
@@ -379,14 +491,34 @@ public class VOptionList extends GuiElement {
         final VAbstractWidget widget;
         final int margin;
         final String headerTitle;
+        final OptionBlock collapsibleBlock;
+        final boolean expanded;
+        final int headerWidth;
 
         private Entry(OptionWidget<?> widget, int margin, String headerTitle) {
+            this(widget, margin, headerTitle, null, false, 0);
+        }
+
+        private Entry(OptionWidget<?> widget, int margin, String headerTitle,
+                      OptionBlock collapsibleBlock, boolean expanded, int headerWidth) {
             this.widget = widget;
             this.margin = margin;
             this.headerTitle = headerTitle;
+            this.collapsibleBlock = collapsibleBlock;
+            this.expanded = expanded;
+            this.headerWidth = headerWidth;
+        }
+
+        static Entry collapsibleHeader(OptionBlock block, boolean expanded, int width, int margin) {
+            return new Entry(null, margin, block.title(), block, expanded, width);
         }
 
         public void render(int y, int mouseX, int mouseY, boolean updateState, int listX) {
+            if (collapsibleBlock != null) {
+                renderCollapsibleHeader(y, mouseX, mouseY, listX);
+                return;
+            }
+
             if (headerTitle != null && !headerTitle.isEmpty()) {
                 int headerY = y + 4;
                 GuiRenderer.drawString(
@@ -410,7 +542,68 @@ public class VOptionList extends GuiElement {
             widget.render(mouseX, mouseY);
         }
 
+        private void renderCollapsibleHeader(int y, int mouseX, int mouseY, int listX) {
+            int h = COLLAPSIBLE_HEADER_HEIGHT;
+            boolean hovered = mouseX >= listX && mouseX < listX + headerWidth
+                    && mouseY >= y && mouseY < y + h;
+
+            int bgColor = hovered
+                    ? ColorUtil.ARGB.pack(0.16f, 0.06f, 0.06f, 0.78f)
+                    : ColorUtil.ARGB.pack(0.06f, 0.06f, 0.06f, 0.62f);
+            GuiRenderer.fill(listX, y, listX + headerWidth, y + h, bgColor);
+
+            int accentColor = hovered ? 0xFFE05252 : VGuiConstants.COLOR_RED;
+            GuiRenderer.fill(listX, y, listX + 2, y + h, accentColor);
+
+            // Crisp font-independent 5x5 chevron
+            int chevX = listX + 8;
+            int chevY = y + (h - 5) / 2;
+            int chevColor = hovered ? 0xFFFFFFFF : 0xFFD0D0D0;
+            if (expanded) {
+                // Downward chevron (▾)
+                GuiRenderer.fill(chevX, chevY + 1, chevX + 5, chevY + 2, chevColor);
+                GuiRenderer.fill(chevX + 1, chevY + 2, chevX + 4, chevY + 3, chevColor);
+                GuiRenderer.fill(chevX + 2, chevY + 3, chevX + 3, chevY + 4, chevColor);
+            } else {
+                // Rightward chevron (▸)
+                GuiRenderer.fill(chevX + 1, chevY, chevX + 2, chevY + 5, chevColor);
+                GuiRenderer.fill(chevX + 2, chevY + 1, chevX + 3, chevY + 4, chevColor);
+                GuiRenderer.fill(chevX + 3, chevY + 2, chevX + 4, chevY + 3, chevColor);
+            }
+
+            Font font = Minecraft.getInstance().font;
+            String title = headerTitle != null ? headerTitle : "";
+            int textY = y + (h - font.lineHeight) / 2 + 1;
+            int titleX = listX + 18;
+            int titleW = font.width(title);
+            GuiRenderer.drawString(font, Component.literal(title), titleX, textY, 0xFFFFFFFF);
+
+            if (!expanded) {
+                Supplier<Component> summarySupplier = collapsibleBlock.summarySupplier();
+                if (summarySupplier != null) {
+                    Component summaryComp = summarySupplier.get();
+                    if (summaryComp != null) {
+                        String summary = summaryComp.getString();
+                        if (!summary.isEmpty()) {
+                            int rightEdge = listX + headerWidth - 8;
+                            int availW = rightEdge - (titleX + titleW + 10);
+                            if (availW >= 24) {
+                                String shown = font.width(summary) <= availW
+                                        ? summary
+                                        : font.plainSubstrByWidth(summary, Math.max(8, availW - font.width("..."))).trim() + "...";
+                                int summaryX = rightEdge - font.width(shown);
+                                GuiRenderer.drawString(font, Component.literal(shown), summaryX, textY, 0xFFA8A8A8);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         public int getTotalHeight() {
+            if (collapsibleBlock != null) {
+                return COLLAPSIBLE_HEADER_HEIGHT + margin;
+            }
             if (headerTitle != null && !headerTitle.isEmpty()) {
                 return Minecraft.getInstance().font.lineHeight + margin;
             }

@@ -3,7 +3,8 @@ package net.vulkanmod.config.option;
 /*
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
- * add getNameKey() and isActive() for presets and per-page default restoration.
+ * add getNameKey(), isActive(), and conditional visibilityFn/isVisible() for presets,
+ * per-page default restoration, and conditional sub-control reveal.
  */
 
 import net.minecraft.network.chat.Component;
@@ -32,8 +33,10 @@ public abstract class Option<T> {
     OptionWidget<?> widget;
 
     protected boolean active;
+    protected boolean visible = true;
     protected Runnable onChange;
     protected Supplier<Boolean> activationFn;
+    protected Supplier<Boolean> visibilityFn;
 
     @SuppressWarnings("unused")
     public Option(Component name, Consumer<T> setter, Supplier<T> getter, Function<T, Component> translator,  Function<T, Component> tooltip) {
@@ -113,6 +116,15 @@ public abstract class Option<T> {
         return this.active;
     }
 
+    public boolean isVisible() {
+        return this.visible;
+    }
+
+    public Option<T> setVisibilityFn(Supplier<Boolean> visibilityFn) {
+        this.visibilityFn = visibilityFn;
+        return this;
+    }
+
     protected abstract OptionWidget<?> createWidget();
 
     public OptionWidget<?> getWidget() {
@@ -131,14 +143,23 @@ public abstract class Option<T> {
     }
 
     public void updateActiveState() {
-        if (this.activationFn != null) {
-            this.active = this.activationFn.get();
-        }
-        else {
-            this.active = true;
+        if (this.visibilityFn != null) {
+            this.visible = Boolean.TRUE.equals(this.visibilityFn.get());
+        } else {
+            this.visible = true;
         }
 
-        this.widget.setActive(this.active);
+        if (this.activationFn != null) {
+            this.active = this.visible && Boolean.TRUE.equals(this.activationFn.get());
+        }
+        else {
+            this.active = this.visible;
+        }
+
+        if (this.widget != null) {
+            this.widget.visible = this.visible;
+            this.widget.setActive(this.active);
+        }
     }
 
     public Component getName() {

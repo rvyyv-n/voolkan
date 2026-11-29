@@ -3,7 +3,8 @@ package net.vulkanmod.config.option;
 /*
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
- * invoke option onPostApply hooks after applying changes so staging triggers like Preset reset cleanly.
+ * invoke option onPostApply hooks after applying changes so staging triggers like Preset reset cleanly,
+ * and sync conditional option visibility into VOptionList on state updates.
  */
 
 import net.vulkanmod.config.gui.OptionBlock;
@@ -21,7 +22,12 @@ public class OptionPage {
     }
 
     public void createList(int x, int y, int width, int height, int itemHeight) {
+        this.createList(x, y, width, height, itemHeight, false);
+    }
+
+    public void createList(int x, int y, int width, int height, int itemHeight, boolean showHiddenOptions) {
         this.optionList = new VOptionList(x, y, width, height, itemHeight);
+        this.optionList.setShowHiddenOptions(showHiddenOptions);
         this.optionList.addAll(optionBlocks);
     }
 
@@ -56,6 +62,9 @@ public class OptionPage {
             for (var option : block.options()) {
                 option.updateActiveState();
             }
+        }
+        if (this.optionList != null) {
+            this.optionList.syncVisibility();
         }
     }
 

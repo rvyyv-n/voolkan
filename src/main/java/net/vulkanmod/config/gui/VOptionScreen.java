@@ -4,14 +4,15 @@ package net.vulkanmod.config.gui;
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
  * voolkan branding (Ko-fi button removed), per-page Restore Defaults and Copy Diagnostics buttons,
- * smarter block/page-aware search preserving active tab, per-option reset tooltip hints,
- * and responsive scaling/clamped tooltip layout for compact heights and large GUI scales.
+ * smarter block/page-aware mod-alias search preserving active tab, per-option reset tooltip hints,
+ * compact 2-line sidebar GPU/VRAM hardware footer, and responsive scaling/clamped tooltip layout.
  */
 
 import com.google.common.collect.Lists;
 import dev.voolkan.compat.DiagnosticsReport;
 import dev.voolkan.gui.OptionResetControl;
 import dev.voolkan.gui.PageDefaults;
+import dev.voolkan.gui.SidebarHardwareFooter;
 import dev.voolkan.qol.QolState;
 import net.minecraft.ChatFormatting;
 import net.minecraft.util.Mth;
@@ -79,6 +80,8 @@ public class VOptionScreen extends Screen {
     private static final long COPIED_FEEDBACK_NS = 2_500_000_000L;
 
     private VTextInputWidget searchField;
+    private final SidebarHardwareFooter hardwareFooter = new SidebarHardwareFooter();
+    private int sidebarFooterY = -1;
 
     private final List<VAbstractWidget> iconWidgets = Lists.newArrayList();
     private final List<VButtonWidget> pageButtons = Lists.newArrayList();
@@ -168,6 +171,9 @@ public class VOptionScreen extends Screen {
         this.sideTooltipX = sideX;
         this.sideTooltipY = this.listTop + 2;
         this.sideTooltipWidth = Math.max(120, sideW);
+
+        int footerCandidateY = this.bottomButtonsTopY - SidebarHardwareFooter.HEIGHT - 4;
+        this.sidebarFooterY = (footerCandidateY >= sidebarBottom + 4) ? footerCandidateY : -1;
     }
 
     private int estimateSidebarBottomY() {
@@ -275,7 +281,7 @@ public class VOptionScreen extends Screen {
                 "Search Results",
                 searchResults.toArray(new OptionBlock[0])
         );
-        this.searchResultsPage.createList(this.listLeft, this.listTop, this.listWidth, this.listHeight, 20);
+        this.searchResultsPage.createList(this.listLeft, this.listTop, this.listWidth, this.listHeight, 20, true);
         this.searchResultsPage.updateOptionStates();
 
         this.isSearchActive = true;
@@ -296,7 +302,8 @@ public class VOptionScreen extends Screen {
                     || blockLower.contains(token)
                     || optionName.contains(token)
                     || optionTooltip.contains(token)
-                    || displayedValue.contains(token);
+                    || displayedValue.contains(token)
+                    || SearchHelper.matchesAliases(option, token);
 
             if (!tokenMatched && option instanceof CyclingOption<?> cycling) {
                 tokenMatched = SearchHelper.matchesAnyValue(cycling, token);
@@ -563,6 +570,10 @@ public class VOptionScreen extends Screen {
 
         for (var widget : iconWidgets) {
             widget.render(mouseX, mouseY);
+        }
+
+        if (this.sidebarFooterY >= 0) {
+            this.hardwareFooter.render(this.font, MARGIN, this.sidebarFooterY, this.sidebarWidth);
         }
 
         this.updateDiagnosticsButtonLabel();
