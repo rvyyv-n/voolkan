@@ -116,7 +116,14 @@
     "compatibility.PostPassM",
 
     "voxel.VoxelShapeMixin",
-    "fix.MainMixin"
+    "fix.MainMixin",
+
+    "qol.FullbrightLightTextureMixin",
+    "qol.FullbrightOptionsMixin",
+    "qol.FullbrightMinecraftMixin",
+    "qol.ClearVoidSkyRendererMixin",
+    "qol.MenuBlurSkipMixin",
+    "qol.MenuBlurScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

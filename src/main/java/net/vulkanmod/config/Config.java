@@ -73,6 +73,22 @@ public class Config {
     public boolean pauseOnMinimize = false;
     /** Master audio gain percentage (0..100) while unfocused/minimized; 100 = unchanged/off. */
     public int backgroundVolume = 100;
+    /** Lightmap-bypass Fullbright using a static 1x1 white lightmap texture (default off). */
+    public boolean fullbright = false;
+    /** Enable atmospheric/terrain fog (default true / vanilla). */
+    public boolean fogTerrain = true;
+    /** Enable underwater fog (default true / vanilla). */
+    public boolean fogWater = true;
+    /** Enable lava fog (default true / vanilla). */
+    public boolean fogLava = true;
+    /** Enable Nether dimension fog (default true / vanilla). */
+    public boolean fogNether = true;
+    /** Fog distance multiplier percentage (50..300; 100 = vanilla). */
+    public int fogDistanceScale = 100;
+    /** Skip the dark void disc below Y=63 and unify daytime horizon/void sky (default off). */
+    public boolean clearVoid = false;
+    /** Enable menu background blur post-processing (default true / vanilla). */
+    public boolean menuBlur = true;
     /** Excluded from JSON by Modifier.PRIVATE: true when a v1.5 config with adaptiveVsync=true awaits VSync state. */
     private boolean pendingAdaptiveVsyncMigration = false;
     /** Opt out of Windows fullscreen exclusive / independent flip via VK_EXT_full_screen_exclusive (for capture compatibility). */
@@ -189,6 +205,11 @@ public class Config {
         int clampedBgVol = Math.max(0, Math.min(100, this.backgroundVolume));
         if (clampedBgVol != this.backgroundVolume) {
             this.backgroundVolume = clampedBgVol;
+            dirty = true;
+        }
+        int clampedFogScale = Math.max(50, Math.min(300, this.fogDistanceScale));
+        if (clampedFogScale != this.fogDistanceScale) {
+            this.fogDistanceScale = clampedFogScale;
             dirty = true;
         }
 

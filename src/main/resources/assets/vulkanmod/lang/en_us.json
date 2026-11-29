@@ -144,5 +144,11 @@
   "voolkan.options.compat.gpu": "GPU",
   "voolkan.options.compat.api": "Vulkan API",
   "voolkan.options.compat.dynamicRendering": "Dynamic Rendering",
-  "voolkan.options.compat.swapchainFormat": "Swapchain Format"
+  "voolkan.options.compat.swapchainFormat": "Swapchain Format",
+
+  "key.category.voolkan.category": "voolkan",
+  "voolkan.key.category": "voolkan",
+  "voolkan.key.fullbright": "Toggle Fullbright",
+  "voolkan.overlay.fullbright.on": "Fullbright: ON",
+  "voolkan.overlay.fullbright.off": "Fullbright: OFF"
 }

@@ -21,6 +21,16 @@ public final class QolState {
     public static boolean pauseOnMinimize = false;
     public static int backgroundVolume = 100;
 
+    // Pass 19: Visual Clarity (Fullbright, Granular Fog, Clear Void, Menu Blur)
+    public static boolean fullbright = false;
+    public static boolean fogTerrain = true;
+    public static boolean fogWater = true;
+    public static boolean fogLava = true;
+    public static boolean fogNether = true;
+    public static int fogDistanceScale = 100;
+    public static boolean clearVoid = false;
+    public static boolean menuBlur = true;
+
     private QolState() {
     }
 
@@ -34,6 +44,14 @@ public final class QolState {
             miniHudCorner = 0;
             pauseOnMinimize = false;
             backgroundVolume = 100;
+            fullbright = false;
+            fogTerrain = true;
+            fogWater = true;
+            fogLava = true;
+            fogNether = true;
+            fogDistanceScale = 100;
+            clearVoid = false;
+            menuBlur = true;
             return;
         }
 
@@ -41,5 +59,14 @@ public final class QolState {
         miniHudCorner = Math.max(0, Math.min(3, config.miniHudCorner));
         pauseOnMinimize = config.pauseOnMinimize;
         backgroundVolume = Math.max(0, Math.min(100, config.backgroundVolume));
+
+        fullbright = config.fullbright;
+        fogTerrain = config.fogTerrain;
+        fogWater = config.fogWater;
+        fogLava = config.fogLava;
+        fogNether = config.fogNether;
+        fogDistanceScale = Math.max(50, Math.min(300, config.fogDistanceScale));
+        clearVoid = config.clearVoid;
+        menuBlur = config.menuBlur;
     }
 }
