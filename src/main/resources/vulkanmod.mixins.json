@@ -132,7 +132,19 @@
     "qol.FullbrightMinecraftMixin",
     "qol.ClearVoidSkyRendererMixin",
     "qol.MenuBlurSkipMixin",
-    "qol.MenuBlurScreenMixin"
+    "qol.MenuBlurScreenMixin",
+    "qol.LoadingOverlayAccessor",
+    "qol.NoOverlayReloadMixin",
+    "qol.NoOverlayIndicatorScreenMixin",
+    "qol.NoOverlayIndicatorGuiMixin",
+    "qol.FadelessMixin",
+    "qol.FadelessTitleScreenMixin",
+    "qol.FastLanguageReloadMixin",
+    "qol.ForceCloseLoadMixin",
+    "qol.ForceClosePlayerChunkMixin",
+    "qol.AsyncPackScanMixin",
+    "qol.AsyncPackScreenMixin",
+    "qol.SkipPackWarningsMixin"
   ],
   "injectors": {
     "defaultRequire": 1

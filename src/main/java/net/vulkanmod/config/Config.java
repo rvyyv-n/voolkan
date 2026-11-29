@@ -5,7 +5,7 @@ package net.vulkanmod.config;
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
  * add the renderPath, lowLatency, swapChainImages, pipelineCache, backgroundFps, batteryFps, worldScale, blockEntityDistance,
  * chunkUploadBudget, maxParticles, presentMode (with adaptiveVsync migration), miniHud, miniHudCorner, pauseOnMinimize,
- * backgroundVolume, zoomSmooth, zoomFactor, viewBobbingMode, lowFireOffset, lowShieldOffset, overlay clutter toggles,
+ * backgroundVolume, visual clarity, camera/overlay QoL, fast reload/loading suite,
  * macNativeFullscreen, and macReduceResolution options, and apply macOS fresh-config defaults.
  */
 
@@ -108,6 +108,18 @@ public class Config {
     public boolean showNauseaOverlay = true;
     /** Show fullscreen Totem of Undying activation animation (true = vanilla). */
     public boolean showTotemAnimation = true;
+    /** Run post-startup resource pack reloads in the background without a blocking fullscreen overlay. */
+    public boolean noOverlayReload = true;
+    /** Skip artificial fade-in/fade-out animations on the loading splash and title screen. */
+    public boolean fadeless = true;
+    /** Reload only LanguageManager on language change, skipping full Vulkan atlas/shader reload. */
+    public boolean fastLanguageReload = true;
+    /** Close the level loading screen as soon as the client player and initial chunk are ready. */
+    public boolean forceCloseLoadingScreen = true;
+    /** Scan resource pack folders asynchronously with a zip/folder pack.mcmeta metadata cache. */
+    public boolean asyncPackScan = true;
+    /** Bypass the confirmation prompt when enabling an older/newer resource pack. */
+    public boolean skipPackVersionWarnings = true;
     /** Excluded from JSON by Modifier.PRIVATE: true when a v1.5 config with adaptiveVsync=true awaits VSync state. */
     private boolean pendingAdaptiveVsyncMigration = false;
     /** Opt out of Windows fullscreen exclusive / independent flip via VK_EXT_full_screen_exclusive (for capture compatibility). */

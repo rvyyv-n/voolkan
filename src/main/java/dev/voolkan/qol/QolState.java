@@ -42,6 +42,14 @@ public final class QolState {
     public static boolean showNauseaOverlay = true;
     public static boolean showTotemAnimation = true;
 
+    // Pass 20B: Fast Reload & Loading Suite (all safe universal speed wins default ON per D1)
+    public static boolean noOverlayReload = true;
+    public static boolean fadeless = true;
+    public static boolean fastLanguageReload = true;
+    public static boolean forceCloseLoadingScreen = true;
+    public static boolean asyncPackScan = true;
+    public static boolean skipPackVersionWarnings = true;
+
     private QolState() {
     }
 
@@ -73,6 +81,13 @@ public final class QolState {
             showPortalOverlay = true;
             showNauseaOverlay = true;
             showTotemAnimation = true;
+
+            noOverlayReload = true;
+            fadeless = true;
+            fastLanguageReload = true;
+            forceCloseLoadingScreen = true;
+            asyncPackScan = true;
+            skipPackVersionWarnings = true;
             return;
         }
 
@@ -99,5 +114,12 @@ public final class QolState {
         showPortalOverlay = config.showPortalOverlay;
         showNauseaOverlay = config.showNauseaOverlay;
         showTotemAnimation = config.showTotemAnimation;
+
+        noOverlayReload = config.noOverlayReload;
+        fadeless = config.fadeless;
+        fastLanguageReload = config.fastLanguageReload;
+        forceCloseLoadingScreen = config.forceCloseLoadingScreen;
+        asyncPackScan = config.asyncPackScan;
+        skipPackVersionWarnings = config.skipPackVersionWarnings;
     }
 }
