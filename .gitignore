@@ -39,3 +39,7 @@ tools/bin/
 tools/local.env.ps1
 *.7z
 test-world/*/
+ROADMAP.md
+STATUS.md
+docs/v1-6-plan.md
+docs/roadmap-archive.md
