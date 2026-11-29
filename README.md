@@ -7,7 +7,7 @@
 [![Vulkan](https://img.shields.io/badge/Vulkan-1.2%2B-red.svg)](https://www.vulkan.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-informational.svg)](https://github.com/rvyyv-n/voolkan)
 [![License](https://img.shields.io/badge/License-LGPL--3.0-orange.svg)](./LICENSE)
-[![Release](https://img.shields.io/badge/Release-v1.5.0%2B1.21.11-brightgreen.svg)](https://github.com/rvyyv-n/voolkan/releases/tag/v1.5.0%2B1.21.11)
+[![Release](https://img.shields.io/badge/Release-v1.6.0%2B1.21.11-brightgreen.svg)](https://github.com/rvyyv-n/voolkan/releases/tag/v1.6.0%2B1.21.11)
 
 **voolkan** is a high-performance Vulkan renderer for Minecraft 1.21.11 (Fabric) on **Windows** and **Apple Silicon macOS**, built for high frame rates, low input latency, and steady frame pacing — including on older GPUs and budget systems that other Vulkan renderers cannot run on.
 
@@ -22,19 +22,20 @@
 
 - **Legacy & modern Vulkan paths:** Automatic `VkRenderPass` fallback on older GPUs without dynamic rendering, plus deep performance optimizations (Early-Z pre-pass, descriptor/state caching, shared section slab, and BAR streaming buffers) across Windows and macOS.
 - **Apple Silicon tuning:** Tile-GPU attachment folding, unified-memory direct writes, automatic battery FPS cap, and live Retina / 1× **Reduce Resolution** switching without restarting.
-- **Frame pacing & latency controls:** Dedicated **Latency** settings group with precise frame limiting, Adaptive VSync (`FIFO_RELAXED` where supported), configurable render queue and swapchain images, background/battery FPS caps, and **Performance / Balanced / Quality / Battery / Competitive** presets.
-- **Scalability & burst control:** World Resolution scaling (50–100% with crisp HUD), configurable per-frame chunk upload budget (immediate player edits bypass the cap), per-frame particle limit, and separate block-entity render distance.
-- **Faster loads & diagnostics:** On-disk shader and pipeline caches, world-load pipeline warm-up with a live progress bar, F3 VRAM + average / 1% low frame-time stats, one-click privacy-sanitized **Copy Diagnostics**, and plain-English startup failure guidance.
-- **Overhauled Settings UI:** Multi-word search across tabs, sections, options, tooltips, and values, plus per-option and per-page reset to platform defaults.
+- **Frame pacing, present modes & Dynamic FPS+:** Unified **Present Mode** selector (`Auto`, `Immediate`, `Mailbox`, `FIFO`, `FIFO Relaxed`), precise frame limiting, configurable render queue and swapchain images, background/battery FPS caps, **Minimized Render Pause**, **Background Audio Dimming**, compact **Mini-HUD** (FPS / avg ms / 1% low / VRAM), and **Performance / Balanced / Quality / Battery / Competitive** presets.
+- **Scalability & burst control:** World Resolution scaling (50–100% with crisp HUD), configurable per-frame chunk upload budget (immediate player edits bypass the cap), per-frame particle limit, pre-spawn particle filters, particle frustum culling, native **Cull Leaves**, detail toggles, and separate block-entity and decorative-entity render distances.
+- **Visual clarity, camera & QoL:** Lightmap-bypass **Fullbright**, server-fair **Granular Fog**, **Clear Void**, **Menu Background Blur** skip, **Smooth Zoom**, **Hand-Only View Bobbing**, **Low Fire / Low Shield**, overlay toggles, bake-time 2D item model hairline-gap fix, and frame-fenced **Async Screenshots** with native OS clipboard copy.
+- **Fast reloads & diagnostics:** **No-Overlay Pack Reload**, **Fadeless**, **Fast Language Reload**, **Force Close Loading Screen**, **Async Pack Scan**, on-disk shader and pipeline caches, world-load pipeline warm-up, F3 VRAM + average / 1% low frame-time stats, one-click privacy-sanitized **Copy Diagnostics**, and plain-English startup failure guidance.
+- **Settings UI v2:** Five organized tabs (**Video**, **Graphics**, **Performance**, **Visuals & QoL**, **System**) with collapsible groups, live active-override summaries, mod-alias search, modified-from-default dots, and per-option / per-page reset to platform defaults.
 
 ## Download
 
-Release [v1.5.0+1.21.11](https://github.com/rvyyv-n/voolkan/releases/tag/v1.5.0%2B1.21.11):
+Release [v1.6.0+1.21.11](https://github.com/rvyyv-n/voolkan/releases/tag/v1.6.0%2B1.21.11):
 
 | File | What it is |
 |---|---|
-| [`voolkan-1.5.0+1.21.11.jar`](https://github.com/rvyyv-n/voolkan/releases/download/v1.5.0%2B1.21.11/voolkan-1.5.0%2B1.21.11.jar) | The mod. Drop it into your Fabric `mods` folder. |
-| [`voolkan-1.5.0+1.21.11-sources.jar`](https://github.com/rvyyv-n/voolkan/releases/download/v1.5.0%2B1.21.11/voolkan-1.5.0%2B1.21.11-sources.jar) | Corresponding source archive (LGPL-3.0). |
+| [`voolkan-1.6.0+1.21.11.jar`](https://github.com/rvyyv-n/voolkan/releases/download/v1.6.0%2B1.21.11/voolkan-1.6.0%2B1.21.11.jar) | The mod. Drop it into your Fabric `mods` folder. |
+| [`voolkan-1.6.0+1.21.11-sources.jar`](https://github.com/rvyyv-n/voolkan/releases/download/v1.6.0%2B1.21.11/voolkan-1.6.0%2B1.21.11-sources.jar) | Corresponding source archive (LGPL-3.0). |
 
 Requirements:
 - **Minecraft 1.21.11** and **Fabric Loader** (`0.14.14+`; tested with `0.18.4`). Required Fabric API modules and LWJGL/MoltenVK natives are bundled inside the mod jar.
