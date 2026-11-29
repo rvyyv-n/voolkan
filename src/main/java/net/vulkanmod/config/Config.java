@@ -5,8 +5,8 @@ package net.vulkanmod.config;
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
  * add the renderPath, lowLatency, swapChainImages, pipelineCache, backgroundFps, batteryFps, worldScale, blockEntityDistance,
  * chunkUploadBudget, maxParticles, presentMode (with adaptiveVsync migration), miniHud, miniHudCorner, pauseOnMinimize,
- * backgroundVolume, visual clarity, camera/overlay QoL, fast reload/loading suite,
- * macNativeFullscreen, and macReduceResolution options, and apply macOS fresh-config defaults.
+ * backgroundVolume, visual clarity, camera/overlay QoL, fast reload/loading suite, particle filters/culling, detail toggles,
+ * cullLeaves, decorativeEntityDistance, macNativeFullscreen, and macReduceResolution options, and apply macOS fresh-config defaults.
  */
 
 import com.google.gson.Gson;
@@ -120,6 +120,32 @@ public class Config {
     public boolean asyncPackScan = true;
     /** Bypass the confirmation prompt when enabling an older/newer resource pack. */
     public boolean skipPackVersionWarnings = true;
+    /** Skip potion swirl particles spawned on the local player before allocation (default off). */
+    public boolean skipSelfPotionParticles = false;
+    /** Skip explosion and poof smoke particles before allocation (default off). */
+    public boolean skipExplosionSmoke = false;
+    /** Skip rain splash particles before allocation (default off). */
+    public boolean skipRainSplashes = false;
+    /** Skip block break and crack terrain particles before allocation (default off). */
+    public boolean skipBlockBreakParticles = false;
+    /** Skip crit, enchanted hit, and flame particles before allocation (default off). */
+    public boolean skipCritFlameParticles = false;
+    /** Run tight zero-alloc sphere frustum culling on particles before quad/state emission (default off). */
+    public boolean particleFrustumCulling = false;
+    /** Cull interior hidden leaf faces between adjacent leaves during chunk meshing (default off). */
+    public boolean cullLeaves = false;
+    /** Render rain and snow precipitation (true = vanilla). */
+    public boolean renderWeather = true;
+    /** Render sky dome, sunrise/sunset glow, and End sky (true = vanilla). */
+    public boolean renderSky = true;
+    /** Render Sun and Moon celestial quads (true = vanilla). */
+    public boolean renderSunMoon = true;
+    /** Render night sky stars (true = vanilla). */
+    public boolean renderStars = true;
+    /** Render beacon beam geometry (true = vanilla). */
+    public boolean renderBeaconBeams = true;
+    /** Maximum render distance for Item Frames and Armor Stands in blocks (16..128); 64 = vanilla default. */
+    public int decorativeEntityDistance = 64;
     /** Excluded from JSON by Modifier.PRIVATE: true when a v1.5 config with adaptiveVsync=true awaits VSync state. */
     private boolean pendingAdaptiveVsyncMigration = false;
     /** Opt out of Windows fullscreen exclusive / independent flip via VK_EXT_full_screen_exclusive (for capture compatibility). */
@@ -261,6 +287,11 @@ public class Config {
         int clampedLowShield = Math.max(0, Math.min(60, this.lowShieldOffset));
         if (clampedLowShield != this.lowShieldOffset) {
             this.lowShieldOffset = clampedLowShield;
+            dirty = true;
+        }
+        int clampedDecoDist = Math.max(16, Math.min(128, this.decorativeEntityDistance));
+        if (clampedDecoDist != this.decorativeEntityDistance) {
+            this.decorativeEntityDistance = clampedDecoDist;
             dirty = true;
         }
 

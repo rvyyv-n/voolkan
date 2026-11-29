@@ -50,6 +50,34 @@ public final class QolState {
     public static boolean asyncPackScan = true;
     public static boolean skipPackVersionWarnings = true;
 
+    // Pass 21: Pre-Spawn Particle Filters, Particle Frustum Culling, Cull Leaves, Details & Decorative Entity Cutoff
+    public static final int PARTICLE_SELF_POTION = 0;
+    public static final int PARTICLE_EXPLOSION_SMOKE = 1;
+    public static final int PARTICLE_RAIN_SPLASH = 2;
+    public static final int PARTICLE_BLOCK_BREAK = 3;
+    public static final int PARTICLE_CRIT_FLAME = 4;
+    public static final int PARTICLE_FILTER_COUNT = 5;
+
+    public static boolean skipSelfPotionParticles = false;
+    public static boolean skipExplosionSmoke = false;
+    public static boolean skipRainSplashes = false;
+    public static boolean skipBlockBreakParticles = false;
+    public static boolean skipCritFlameParticles = false;
+    public static final boolean[] particleFilterSkipped = new boolean[PARTICLE_FILTER_COUNT];
+    public static boolean anyParticleFilterActive = false;
+
+    public static boolean particleFrustumCulling = false;
+    public static volatile boolean cullLeaves = false;
+
+    public static boolean renderWeather = true;
+    public static boolean renderSky = true;
+    public static boolean renderSunMoon = true;
+    public static boolean renderStars = true;
+    public static boolean renderBeaconBeams = true;
+
+    public static int decorativeEntityDistance = 64;
+    public static double decorativeEntityDistanceSq = 64.0 * 64.0;
+
     private QolState() {
     }
 
@@ -88,6 +116,27 @@ public final class QolState {
             forceCloseLoadingScreen = true;
             asyncPackScan = true;
             skipPackVersionWarnings = true;
+
+            skipSelfPotionParticles = false;
+            skipExplosionSmoke = false;
+            skipRainSplashes = false;
+            skipBlockBreakParticles = false;
+            skipCritFlameParticles = false;
+            particleFilterSkipped[PARTICLE_SELF_POTION] = false;
+            particleFilterSkipped[PARTICLE_EXPLOSION_SMOKE] = false;
+            particleFilterSkipped[PARTICLE_RAIN_SPLASH] = false;
+            particleFilterSkipped[PARTICLE_BLOCK_BREAK] = false;
+            particleFilterSkipped[PARTICLE_CRIT_FLAME] = false;
+            anyParticleFilterActive = false;
+            particleFrustumCulling = false;
+            cullLeaves = false;
+            renderWeather = true;
+            renderSky = true;
+            renderSunMoon = true;
+            renderStars = true;
+            renderBeaconBeams = true;
+            decorativeEntityDistance = 64;
+            decorativeEntityDistanceSq = 64.0 * 64.0;
             return;
         }
 
@@ -121,5 +170,33 @@ public final class QolState {
         forceCloseLoadingScreen = config.forceCloseLoadingScreen;
         asyncPackScan = config.asyncPackScan;
         skipPackVersionWarnings = config.skipPackVersionWarnings;
+
+        skipSelfPotionParticles = config.skipSelfPotionParticles;
+        skipExplosionSmoke = config.skipExplosionSmoke;
+        skipRainSplashes = config.skipRainSplashes;
+        skipBlockBreakParticles = config.skipBlockBreakParticles;
+        skipCritFlameParticles = config.skipCritFlameParticles;
+        particleFilterSkipped[PARTICLE_SELF_POTION] = skipSelfPotionParticles;
+        particleFilterSkipped[PARTICLE_EXPLOSION_SMOKE] = skipExplosionSmoke;
+        particleFilterSkipped[PARTICLE_RAIN_SPLASH] = skipRainSplashes;
+        particleFilterSkipped[PARTICLE_BLOCK_BREAK] = skipBlockBreakParticles;
+        particleFilterSkipped[PARTICLE_CRIT_FLAME] = skipCritFlameParticles;
+        anyParticleFilterActive = skipSelfPotionParticles
+                || skipExplosionSmoke
+                || skipRainSplashes
+                || skipBlockBreakParticles
+                || skipCritFlameParticles;
+
+        particleFrustumCulling = config.particleFrustumCulling;
+        cullLeaves = config.cullLeaves;
+
+        renderWeather = config.renderWeather;
+        renderSky = config.renderSky;
+        renderSunMoon = config.renderSunMoon;
+        renderStars = config.renderStars;
+        renderBeaconBeams = config.renderBeaconBeams;
+
+        decorativeEntityDistance = Math.max(16, Math.min(128, config.decorativeEntityDistance));
+        decorativeEntityDistanceSq = (double) decorativeEntityDistance * decorativeEntityDistance;
     }
 }

@@ -144,7 +144,14 @@
     "qol.ForceClosePlayerChunkMixin",
     "qol.AsyncPackScanMixin",
     "qol.AsyncPackScreenMixin",
-    "qol.SkipPackWarningsMixin"
+    "qol.SkipPackWarningsMixin",
+    "qol.FrustumAccessor",
+    "qol.SelfPotionParticleMixin",
+    "qol.ClientLevelParticleMixin",
+    "qol.ItemPickupParticleGroupMixin",
+    "qol.WeatherDetailMixin",
+    "qol.SkyDetailMixin",
+    "qol.BeaconBeamDetailMixin"
   ],
   "injectors": {
     "defaultRequire": 1

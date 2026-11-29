@@ -4,11 +4,14 @@ package net.vulkanmod.mixin.render.particle;
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
  * use Mth.floor for accurate negative-coordinate section lookup in particle culling,
- * and apply configurable per-frame particle limit keeping the most recent visible particles.
+ * apply configurable per-frame particle limit keeping the most recent visible particles,
+ * and support zero-alloc sphere frustum culling via QolState.particleFrustumCulling.
  */
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.voolkan.qol.QolState;
+import dev.voolkan.qol.culling.ParticleFrustumCuller;
 import dev.voolkan.render.ParticleCap;
 import net.minecraft.CrashReport;
 import net.minecraft.CrashReportCategory;
@@ -22,8 +25,11 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.ParticleGroupRenderState;
 import net.minecraft.client.renderer.state.QuadParticleRenderState;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+import net.vulkanmod.mixin.qol.FrustumAccessor;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.WorldRenderer;
+import org.joml.FrustumIntersection;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -51,8 +57,30 @@ public class QuadParticleGroupM {
             float partialTick,
             CallbackInfoReturnable<ParticleGroupRenderState> cir
     ) {
+        final boolean tightFrustum = QolState.particleFrustumCulling;
+
         if (ParticleCap.getConfiguredLimit() <= 0) {
             this.voolkan$recentBuffer = null;
+            if (!tightFrustum) {
+                return;
+            }
+            Queue<SingleQuadParticle> allParticles = ((ParticleGroup<SingleQuadParticle>) (Object) this).getAll();
+            if (!allParticles.isEmpty()) {
+                WorldRenderer worldRenderer = WorldRenderer.getInstance();
+                FrustumIntersection intersection = ((FrustumAccessor) frustum).voolkan$getIntersection();
+                Vec3 camPos = camera.position();
+                double camX = camPos.x;
+                double camY = camPos.y;
+                double camZ = camPos.z;
+                for (SingleQuadParticle particle : allParticles) {
+                    ParticleAccessor acc = (ParticleAccessor) particle;
+                    if (!cull(worldRenderer, acc.voolkan$getX(), acc.voolkan$getY(), acc.voolkan$getZ())
+                            && ParticleFrustumCuller.isSphereVisible(intersection, camX, camY, camZ, acc)) {
+                        voolkan$extractParticle(particle, camera, partialTick);
+                    }
+                }
+            }
+            cir.setReturnValue(this.particleTypeRenderState);
             return;
         }
         if (!ParticleCap.isActive()) {
@@ -73,6 +101,17 @@ public class QuadParticleGroupM {
         }
 
         WorldRenderer worldRenderer = WorldRenderer.getInstance();
+        FrustumIntersection intersection = tightFrustum ? ((FrustumAccessor) frustum).voolkan$getIntersection() : null;
+        double camX = 0.0;
+        double camY = 0.0;
+        double camZ = 0.0;
+        if (tightFrustum) {
+            Vec3 camPos = camera.position();
+            camX = camPos.x;
+            camY = camPos.y;
+            camZ = camPos.z;
+        }
+
         if (allParticles.size() <= remaining) {
             int extracted = 0;
             for (SingleQuadParticle particle : allParticles) {
@@ -80,7 +119,10 @@ public class QuadParticleGroupM {
                 double px = acc.voolkan$getX();
                 double py = acc.voolkan$getY();
                 double pz = acc.voolkan$getZ();
-                if (!cull(worldRenderer, px, py, pz) && frustum.pointInFrustum(px, py, pz)) {
+                if (!cull(worldRenderer, px, py, pz)
+                        && (tightFrustum
+                                ? ParticleFrustumCuller.isSphereVisible(intersection, camX, camY, camZ, acc)
+                                : frustum.pointInFrustum(px, py, pz))) {
                     voolkan$extractParticle(particle, camera, partialTick);
                     extracted++;
                 }
@@ -103,7 +145,10 @@ public class QuadParticleGroupM {
             double px = acc.voolkan$getX();
             double py = acc.voolkan$getY();
             double pz = acc.voolkan$getZ();
-            if (!cull(worldRenderer, px, py, pz) && frustum.pointInFrustum(px, py, pz)) {
+            if (!cull(worldRenderer, px, py, pz)
+                    && (tightFrustum
+                            ? ParticleFrustumCuller.isSphereVisible(intersection, camX, camY, camZ, acc)
+                            : frustum.pointInFrustum(px, py, pz))) {
                 ring[written % remaining] = particle;
                 written++;
             }

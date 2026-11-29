@@ -18,4 +18,10 @@ public interface ParticleAccessor {
 
     @Accessor("z")
     double voolkan$getZ();
+
+    @Accessor("bbWidth")
+    float voolkan$getBbWidth();
+
+    @Accessor("bbHeight")
+    float voolkan$getBbHeight();
 }
