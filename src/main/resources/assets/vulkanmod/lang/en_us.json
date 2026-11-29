@@ -151,5 +151,6 @@
   "voolkan.key.zoom": "Zoom",
   "voolkan.key.fullbright": "Toggle Fullbright",
   "voolkan.overlay.fullbright.on": "Fullbright: ON",
-  "voolkan.overlay.fullbright.off": "Fullbright: OFF"
+  "voolkan.overlay.fullbright.off": "Fullbright: OFF",
+  "voolkan.screenshot.copied": "Saved screenshot as %s (copied to clipboard)"
 }

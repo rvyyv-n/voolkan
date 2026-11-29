@@ -8,13 +8,15 @@ package net.vulkanmod.vulkan;
  * submission serials so GPU fences can wait for the frame that holds the work recorded when they were created;
  * reset world-scale mode at frame start; clamp scissor rectangles safely to framebuffer bounds;
  * track swapchain imageAvailable semaphore consumption across mid-frame flushes and bind lazy tile-GPU pass on clearAttachments;
- * add offscreen-only frame submission path during Dynamic FPS+ Minimized Render Pause without acquiring or presenting the swapchain.
+ * add offscreen-only frame submission path during Dynamic FPS+ Minimized Render Pause without acquiring or presenting the swapchain;
+ * add non-blocking submission completion polling and async screenshot readback lifecycle hooks.
  */
 
 import com.mojang.blaze3d.opengl.GlStateManager;
 import dev.voolkan.compat.MacPerfOpts;
 import dev.voolkan.compat.TileGpuOpts;
 import dev.voolkan.latency.DynamicFpsController;
+import dev.voolkan.qol.screenshot.AsyncScreenshotManager;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.minecraft.client.Minecraft;
@@ -375,6 +377,10 @@ public class Renderer {
             swapChainUpdate = false;
         }
 
+        if (this.recursion <= 1) {
+            AsyncScreenshotManager.discardUnsubmitted(this.submitSerial);
+        }
+
         // In case this is a recursive call end prev frame
         if (this.recursion > 1) {
             this.endFrame();
@@ -385,6 +391,7 @@ public class Renderer {
         p.push("Frame_fence");
 
         vkWaitForFences(device, inFlightFences[currentFrame], true, VUtil.UINT64_MAX);
+        AsyncScreenshotManager.pollCompleted();
 
         p.pop();
         p.push("Begin_rendering");
@@ -430,6 +437,7 @@ public class Renderer {
         }
 
         vkWaitForFences(device, inFlightFences[currentFrame], true, VUtil.UINT64_MAX);
+        AsyncScreenshotManager.pollCompleted();
 
         // Drain any standalone paused uploads synchronously before reclaiming frame-slot staging buffers.
         drainPendingStandaloneUploads();
@@ -566,6 +574,7 @@ public class Renderer {
                 throw new RuntimeException("Failed to end offscreen command buffer: " + result);
             }
         } else {
+            AsyncScreenshotManager.recordDeferredMainCaptures();
             mainPass.end(currentCmdBuffer);
         }
 
@@ -578,6 +587,7 @@ public class Renderer {
         this.boundRenderPass = null;
         this.boundFramebuffer = null;
         invalidateCmdState();
+        AsyncScreenshotManager.pollCompleted();
 
         p.pop();
         p.push("Post_rendering");
@@ -769,6 +779,33 @@ public class Renderer {
         return submitSerial + 1;
     }
 
+    /** Highest submission serial that has been submitted to the graphics queue so far. */
+    public long getSubmitSerial() {
+        return submitSerial;
+    }
+
+    /**
+     * Non-blocking check whether the GPU has finished executing the submission with {@code serial}.
+     * Never flushes command buffers or blocks on a fence.
+     */
+    public boolean isSubmissionComplete(long serial) {
+        if (serial <= 0L) {
+            return true;
+        }
+        if (serial > submitSerial) {
+            return false;
+        }
+        if (slotSerials == null || inFlightFences == null) {
+            return true;
+        }
+        for (int i = 0; i < slotSerials.length; i++) {
+            if (slotSerials[i] == serial) {
+                return vkGetFenceStatus(device, inFlightFences[i]) == VK_SUCCESS;
+            }
+        }
+        return true;
+    }
+
     /**
      * Waits until the GPU has finished the submission with the given serial (see nextSubmitSerial).
      * A submission that has not happened yet is flushed when the caller is willing to wait, and reported
@@ -945,6 +982,7 @@ public class Renderer {
         UploadManager.INSTANCE.syncUploads();
         waitFences();
         Vulkan.waitIdle();
+        AsyncScreenshotManager.onDeviceIdle();
         Synchronization.INSTANCE.clearSemaphoresAfterIdle();
 
         mainCommandBuffers.forEach(commandBuffer -> vkResetCommandBuffer(commandBuffer, 0));
@@ -1006,6 +1044,7 @@ public class Renderer {
     }
 
     public void cleanUpResources() {
+        AsyncScreenshotManager.shutdown();
         WorldRenderer.getInstance().cleanUp();
         destroySyncObjects();
 

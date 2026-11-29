@@ -81,6 +81,10 @@ public final class QolState {
     // Pass 22A: Bake-Time Item Model Hairline-Gap Fix (safe universal win, default ON per D1)
     public static boolean modelGapFix = true;
 
+    // Pass 22B: Async Non-Freezing Screenshots & Native OS Clipboard
+    public static boolean asyncScreenshots = true;
+    public static boolean copyScreenshotToClipboard = false;
+
     private QolState() {
     }
 
@@ -140,6 +144,9 @@ public final class QolState {
             decorativeEntityDistance = 64;
             decorativeEntityDistanceSq = 64.0 * 64.0;
             modelGapFix = true;
+
+            asyncScreenshots = true;
+            copyScreenshotToClipboard = false;
             return;
         }
 
@@ -202,5 +209,8 @@ public final class QolState {
         decorativeEntityDistanceSq = (double) decorativeEntityDistance * decorativeEntityDistance;
 
         modelGapFix = config.modelGapFix;
+
+        asyncScreenshots = config.asyncScreenshots;
+        copyScreenshotToClipboard = config.copyScreenshotToClipboard;
     }
 }

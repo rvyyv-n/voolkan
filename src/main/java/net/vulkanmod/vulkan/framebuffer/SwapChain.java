@@ -4,7 +4,8 @@ package net.vulkanmod.vulkan.framebuffer;
  * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
  * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
  * configurable swapchain image count; BGRA swapchain format preferred over RGBA; log readable swapchain configuration via StartupLog;
- * macOS/MoltenVK present-mode and image-count clamps, unified Present Mode selection/caching, and MemoryStack fix in getExtent.
+ * macOS/MoltenVK present-mode and image-count clamps, unified Present Mode selection/caching, MemoryStack fix in getExtent,
+ * and VK_IMAGE_USAGE_TRANSFER_SRC_BIT capability check for spec-valid async screenshot readbacks.
  */
 
 import dev.voolkan.compat.MacPerfOpts;
@@ -70,6 +71,7 @@ public class SwapChain extends Framebuffer {
     private volatile int activePresentMode = VK_PRESENT_MODE_FIFO_KHR;
     private boolean hasImages = false;
     private boolean acquired = false;
+    private boolean supportsTransferSrc = false;
 
     public SwapChain() {
         this.attachmentCount = 2;
@@ -151,6 +153,7 @@ public class SwapChain extends Framebuffer {
                 this.height = 0;
                 this.hasImages = false;
                 this.acquired = false;
+                this.supportsTransferSrc = false;
                 return;
             }
 
@@ -192,7 +195,13 @@ public class SwapChain extends Framebuffer {
             createInfo.imageColorSpace(surfaceFormat.colorSpace());
             createInfo.imageExtent(extent);
             createInfo.imageArrayLayers(1);
-            createInfo.imageUsage(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+            boolean transferSrcSupported = (surfaceProperties.capabilities.supportedUsageFlags() & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+            this.supportsTransferSrc = transferSrcSupported;
+            int imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+            if (transferSrcSupported) {
+                imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            }
+            createInfo.imageUsage(imageUsage);
 
             Queue.QueueFamilyIndices indices = Queue.getQueueFamilies();
 
@@ -256,7 +265,7 @@ public class SwapChain extends Framebuffer {
                 long imageId = pSwapchainImages.get(i);
                 long imageView = VulkanImage.createImageView(imageId, this.format, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1);
 
-                VulkanImage image = new VulkanImage("Swapchain", imageId, this.format, 1, this.width, this.height, 4, 0, imageView);
+                VulkanImage image = new VulkanImage("Swapchain", imageId, this.format, 1, this.width, this.height, 4, imageUsage, imageView);
                 long samplerId = SamplerManager.getSampler(true, true, 0);
                 image.setSampler(samplerId);
                 this.swapChainImages.add(image);
@@ -569,6 +578,10 @@ public class SwapChain extends Framebuffer {
 
     public boolean hasImages() {
         return this.hasImages;
+    }
+
+    public boolean supportsTransferSrc() {
+        return this.supportsTransferSrc;
     }
 
     public boolean isAcquired() {
