@@ -24,7 +24,7 @@ import java.util.Arrays;
  */
 public final class FullbrightKeybinds {
 
-    private static final Identifier CATEGORY_ID = Identifier.fromNamespaceAndPath("voolkan", "category");
+    private static final Identifier CATEGORY_ID = Identifier.fromNamespaceAndPath("voolkan", "voolkan");
     private static KeyMapping.Category category;
     private static KeyMapping fullbrightKey;
 
