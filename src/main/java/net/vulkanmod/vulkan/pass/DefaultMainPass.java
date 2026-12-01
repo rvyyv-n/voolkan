@@ -54,6 +54,7 @@ public class DefaultMainPass implements MainPass {
     private boolean pendingInitialClearDepth = false;
     private boolean mainDepthCleanAtOne = false;
     private boolean mainColorNeedsReuseBarrier = false;
+    private boolean mainDepthNeedsReuseBarrier = false;
 
     private GpuTexture[] colorAttachmentTextures;
     private GpuTextureView[] colorAttachmentTextureViews;
@@ -83,6 +84,7 @@ public class DefaultMainPass implements MainPass {
         this.pendingInitialClearDepth = false;
         this.mainDepthCleanAtOne = false;
         this.mainColorNeedsReuseBarrier = false;
+        this.mainDepthNeedsReuseBarrier = false;
 
         Framebuffer framebuffer;
         if (Renderer.getInstance().getSwapChain().hasImages()) {
@@ -192,11 +194,14 @@ public class DefaultMainPass implements MainPass {
                 // Mid-frame resume (e.g. Renderer.flushCmds): preserve swapchain contents drawn earlier this frame
                 ensureSwapChainAcquiredIfNeeded();
                 Framebuffer framebuffer = this.mainFramebuffer;
-                emitMainColorReuseBarrierIfNeeded(commandBuffer);
+                emitMainAttachmentReuseBarriersIfNeeded(commandBuffer, true);
                 framebuffer.getColorAttachment().transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                Renderer.getInstance().beginRenderPass(this.auxRenderPass, framebuffer);
-                Renderer.setViewport(0, 0, framebuffer.getWidth(), framebuffer.getHeight(), stack);
-                Renderer.resetScissor();
+                if (Renderer.getInstance().beginRenderPass(this.auxRenderPass, framebuffer)) {
+                    this.mainColorNeedsReuseBarrier = true;
+                    this.mainDepthNeedsReuseBarrier = true;
+                    Renderer.setViewport(0, 0, framebuffer.getWidth(), framebuffer.getHeight(), stack);
+                    Renderer.resetScissor();
+                }
             }
             return;
         }
@@ -204,17 +209,20 @@ public class DefaultMainPass implements MainPass {
         Framebuffer framebuffer = this.mainFramebuffer;
 
         VulkanImage colorAttachment = framebuffer.getColorAttachment();
-        emitMainColorReuseBarrierIfNeeded(commandBuffer);
+        emitMainAttachmentReuseBarriersIfNeeded(commandBuffer, true);
         colorAttachment.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
         // Preserve prior mid-frame contents when re-entering after Renderer.flushCmds().
         RenderPass pass = this.mainTargetStartedThisFrame ? this.auxRenderPass : this.mainRenderPass;
-        Renderer.getInstance().beginRenderPass(pass, framebuffer);
-        this.mainTargetStartedThisFrame = true;
+        if (Renderer.getInstance().beginRenderPass(pass, framebuffer)) {
+            this.mainTargetStartedThisFrame = true;
+            this.mainColorNeedsReuseBarrier = true;
+            this.mainDepthNeedsReuseBarrier = true;
 
-        Renderer.setViewport(0, 0, framebuffer.getWidth(), framebuffer.getHeight(), stack);
+            Renderer.setViewport(0, 0, framebuffer.getWidth(), framebuffer.getHeight(), stack);
 
-        Renderer.resetScissor();
+            Renderer.resetScissor();
+        }
     }
 
     @Override
@@ -242,6 +250,7 @@ public class DefaultMainPass implements MainPass {
         this.pendingInitialClearDepth = false;
         this.mainDepthCleanAtOne = false;
         this.mainColorNeedsReuseBarrier = false;
+        this.mainDepthNeedsReuseBarrier = false;
 
         // Record deferred main-target async screenshots after WorldScale resolution, swapchain
         // acquisition, and any empty-frame clear, right before transitioning to PRESENT_SRC_KHR.
@@ -299,6 +308,7 @@ public class DefaultMainPass implements MainPass {
         this.pendingInitialClearDepth = false;
         this.mainDepthCleanAtOne = false;
         this.mainColorNeedsReuseBarrier = false;
+        this.mainDepthNeedsReuseBarrier = false;
     }
 
     @Override
@@ -340,8 +350,11 @@ public class DefaultMainPass implements MainPass {
         }
 
         Renderer.getInstance().endRenderPass(commandBuffer);
-        emitMainColorReuseBarrierIfNeeded(commandBuffer);
-        Renderer.getInstance().beginRenderPass(this.auxRenderPass, this.mainFramebuffer);
+        emitMainAttachmentReuseBarriersIfNeeded(commandBuffer, true);
+        if (Renderer.getInstance().beginRenderPass(this.auxRenderPass, this.mainFramebuffer)) {
+            this.mainColorNeedsReuseBarrier = true;
+            this.mainDepthNeedsReuseBarrier = true;
+        }
     }
 
     @Override
@@ -382,12 +395,16 @@ public class DefaultMainPass implements MainPass {
             }
 
             // Renderer.beginRenderPass ensures recording, ends any prior pass, and transitions layouts on the live CB.
-            Renderer.getInstance().beginRenderPass(pass, this.mainFramebuffer);
+            if (!Renderer.getInstance().beginRenderPass(pass, this.mainFramebuffer)) {
+                return false;
+            }
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 Renderer.setViewport(0, 0, this.mainFramebuffer.getWidth(), this.mainFramebuffer.getHeight(), stack);
             }
             Renderer.resetScissor();
             this.mainTargetStartedThisFrame = true;
+            this.mainColorNeedsReuseBarrier = true;
+            this.mainDepthNeedsReuseBarrier = true;
             return clearColor || clearDepth;
         }
 
@@ -425,20 +442,28 @@ public class DefaultMainPass implements MainPass {
             }
             VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
             Renderer.getInstance().endRenderPass(commandBuffer);
-            emitMainColorReuseBarrierIfNeeded(commandBuffer);
-            Renderer.getInstance().beginRenderPass(pass, this.mainFramebuffer);
+            emitMainAttachmentReuseBarriersIfNeeded(commandBuffer, true);
+            if (!Renderer.getInstance().beginRenderPass(pass, this.mainFramebuffer)) {
+                return;
+            }
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 Renderer.setViewport(0, 0, this.mainFramebuffer.getWidth(), this.mainFramebuffer.getHeight(), stack);
             }
             Renderer.resetScissor();
             this.mainTargetStartedThisFrame = true;
+            this.mainColorNeedsReuseBarrier = true;
+            this.mainDepthNeedsReuseBarrier = true;
             this.mainDepthCleanAtOne = (pass == this.mainClearDepthPass);
             return;
         }
 
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
         Renderer.getInstance().endRenderPass(commandBuffer);
-        Renderer.getInstance().beginRenderPass(this.mainRenderPass, this.mainFramebuffer);
+        emitMainAttachmentReuseBarriersIfNeeded(commandBuffer, true);
+        if (Renderer.getInstance().beginRenderPass(this.mainRenderPass, this.mainFramebuffer)) {
+            this.mainColorNeedsReuseBarrier = true;
+            this.mainDepthNeedsReuseBarrier = true;
+        }
     }
 
     @Override
@@ -463,8 +488,10 @@ public class DefaultMainPass implements MainPass {
 
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
         Renderer.getInstance().endRenderPass(commandBuffer);
-        emitMainColorReuseBarrierIfNeeded(commandBuffer);
-        Renderer.getInstance().beginRenderPass(this.mainColorOnlyDiscardPass, this.mainFramebuffer);
+        emitMainAttachmentReuseBarriersIfNeeded(commandBuffer, false);
+        if (!Renderer.getInstance().beginRenderPass(this.mainColorOnlyDiscardPass, this.mainFramebuffer)) {
+            return false;
+        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             Renderer.setViewport(0, 0, this.mainFramebuffer.getWidth(), this.mainFramebuffer.getHeight(), stack);
         }
@@ -474,44 +501,81 @@ public class DefaultMainPass implements MainPass {
     }
 
     /**
-     * Emits a same-layout {@code COLOR_ATTACHMENT_OPTIMAL} execution and memory barrier when
-     * resuming main color rendering (Dynamic or Legacy) after {@code mainColorOnlyDiscardPass}
-     * ended without a layout transition (e.g. final menu blur pass into {@code AFTER_BLUR} GUI).
+     * Emits same-layout color and/or depth attachment execution and memory barriers when re-entering
+     * a main render pass (Dynamic or Legacy) after an earlier pass wrote to the same attachments
+     * without transitioning them out of attachment-optimal layout.
      */
-    private void emitMainColorReuseBarrierIfNeeded(VkCommandBuffer commandBuffer) {
-        if (!this.mainColorNeedsReuseBarrier) {
-            return;
+    private void emitMainAttachmentReuseBarriersIfNeeded(VkCommandBuffer commandBuffer, boolean includeDepth) {
+        VulkanImage color = this.mainColorNeedsReuseBarrier ? this.mainFramebuffer.getColorAttachment() : null;
+        boolean needColor = color != null && color.getCurrentLayout() == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        if (this.mainColorNeedsReuseBarrier) {
+            this.mainColorNeedsReuseBarrier = false;
         }
-        this.mainColorNeedsReuseBarrier = false;
-        VulkanImage color = this.mainFramebuffer.getColorAttachment();
-        if (color == null || color.getCurrentLayout() != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) {
-            return;
-        }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkImageMemoryBarrier.Buffer barrier = VkImageMemoryBarrier.calloc(1, stack);
-            barrier.sType(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
-            barrier.oldLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            barrier.newLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            barrier.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
-            barrier.dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
-            barrier.image(color.getId());
-            barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT);
-            barrier.subresourceRange().baseMipLevel(0);
-            barrier.subresourceRange().levelCount(1);
-            barrier.subresourceRange().baseArrayLayer(0);
-            barrier.subresourceRange().layerCount(1);
-            barrier.srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
-            barrier.dstAccessMask(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 
-            vkCmdPipelineBarrier(
-                    commandBuffer,
-                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                    0,
-                    null,
-                    null,
-                    barrier
-            );
+        VulkanImage depth = (includeDepth && this.mainDepthNeedsReuseBarrier) ? this.mainFramebuffer.getDepthAttachment() : null;
+        boolean needDepth = depth != null && depth.getCurrentLayout() == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        if (includeDepth && this.mainDepthNeedsReuseBarrier) {
+            this.mainDepthNeedsReuseBarrier = false;
+        }
+
+        if (!needColor && !needDepth) {
+            return;
+        }
+
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            if (needColor) {
+                VkImageMemoryBarrier.Buffer barrier = VkImageMemoryBarrier.calloc(1, stack);
+                barrier.sType(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+                barrier.oldLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                barrier.newLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                barrier.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
+                barrier.dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
+                barrier.image(color.getId());
+                barrier.subresourceRange().aspectMask(color.aspect);
+                barrier.subresourceRange().baseMipLevel(0);
+                barrier.subresourceRange().levelCount(1);
+                barrier.subresourceRange().baseArrayLayer(0);
+                barrier.subresourceRange().layerCount(1);
+                barrier.srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+                barrier.dstAccessMask(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+
+                vkCmdPipelineBarrier(
+                        commandBuffer,
+                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        0,
+                        null,
+                        null,
+                        barrier
+                );
+            }
+
+            if (needDepth) {
+                VkImageMemoryBarrier.Buffer barrier = VkImageMemoryBarrier.calloc(1, stack);
+                barrier.sType(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+                barrier.oldLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+                barrier.newLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+                barrier.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
+                barrier.dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
+                barrier.image(depth.getId());
+                barrier.subresourceRange().aspectMask(depth.aspect);
+                barrier.subresourceRange().baseMipLevel(0);
+                barrier.subresourceRange().levelCount(1);
+                barrier.subresourceRange().baseArrayLayer(0);
+                barrier.subresourceRange().layerCount(1);
+                barrier.srcAccessMask(VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+                barrier.dstAccessMask(VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+
+                vkCmdPipelineBarrier(
+                        commandBuffer,
+                        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                        0,
+                        null,
+                        null,
+                        barrier
+                );
+            }
         }
     }
 

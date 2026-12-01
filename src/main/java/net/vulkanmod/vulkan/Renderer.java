@@ -687,6 +687,7 @@ public class Renderer {
             }
 
             Vulkan.getStagingBuffers().endFrame(currentFrame);
+            MemoryManager.getInstance().onFrameSubmitted();
 
             currentFrame = (currentFrame + 1) % framesNum;
             swapChain.setAcquired(false);

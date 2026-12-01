@@ -54,9 +54,12 @@ public class MemoryManager {
 
     private int currentFrame = 0;
     private int vmaFrameIndex = 0;
+    private boolean frameActive = false;
 
     private final ObjectArrayList<Buffer.BufferInfo>[] freeableBuffers = new ObjectArrayList[Frames];
     private final ObjectArrayList<VulkanImage>[] freeableImages = new ObjectArrayList[Frames];
+    private final ObjectArrayList<Buffer.BufferInfo> interFrameFreeableBuffers = new ObjectArrayList<>();
+    private final ObjectArrayList<VulkanImage> interFrameFreeableImages = new ObjectArrayList<>();
 
     private final ObjectArrayList<Runnable>[] frameOps = new ObjectArrayList[Frames];
     private final ObjectArrayList<Pair<AreaBuffer, Integer>>[] segmentsToFree = new ObjectArrayList[Frames];
@@ -98,6 +101,22 @@ public class MemoryManager {
         this.freeImages(frame);
         this.doFrameOps(frame);
         this.freeSegments(frame);
+        if (!this.interFrameFreeableBuffers.isEmpty()) {
+            // Attach buffers freed between frames (e.g. inter-frame one-shot staging buffers whose
+            // upload was just submitted) to this frame slot so they are destroyed only after this
+            // frame's fence completes.
+            this.freeableBuffers[frame].addAll(this.interFrameFreeableBuffers);
+            this.interFrameFreeableBuffers.clear();
+        }
+        if (!this.interFrameFreeableImages.isEmpty()) {
+            this.freeableImages[frame].addAll(this.interFrameFreeableImages);
+            this.interFrameFreeableImages.clear();
+        }
+        this.frameActive = true;
+    }
+
+    public synchronized void onFrameSubmitted() {
+        this.frameActive = false;
     }
 
     public void setCurrentFrame(int frame) {
@@ -105,13 +124,22 @@ public class MemoryManager {
         this.currentFrame = frame;
     }
 
-    public void freeAllBuffers() {
+    public synchronized void freeAllBuffers() {
         for (int frame = 0; frame < Frames; ++frame) {
             this.freeBuffers(frame);
             this.freeImages(frame);
             this.doFrameOps(frame);
             this.freeSegments(frame);
         }
+        for (Buffer.BufferInfo bufferInfo : this.interFrameFreeableBuffers) {
+            freeBuffer(bufferInfo);
+        }
+        this.interFrameFreeableBuffers.clear();
+        for (VulkanImage image : this.interFrameFreeableImages) {
+            image.doFree();
+        }
+        this.interFrameFreeableImages.clear();
+        this.frameActive = false;
 
 //        buffers.values().forEach(buffer -> freeBuffer(buffer.getId(), buffer.getAllocation()));
 //        images.values().forEach(image -> image.doFree(this));
@@ -294,14 +322,22 @@ public class MemoryManager {
 
         checkBuffer(bufferInfo);
 
-        freeableBuffers[currentFrame].add(bufferInfo);
+        if (this.frameActive) {
+            freeableBuffers[currentFrame].add(bufferInfo);
+        } else {
+            interFrameFreeableBuffers.add(bufferInfo);
+        }
 
         if (DEBUG)
             stackTraces[currentFrame].add(new Throwable().getStackTrace());
     }
 
     public synchronized void addToFreeable(VulkanImage image) {
-        freeableImages[currentFrame].add(image);
+        if (this.frameActive) {
+            freeableImages[currentFrame].add(image);
+        } else {
+            interFrameFreeableImages.add(image);
+        }
     }
 
     public synchronized void addFrameOp(Runnable runnable) {

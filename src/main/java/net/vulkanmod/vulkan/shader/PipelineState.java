@@ -85,6 +85,20 @@ public class PipelineState {
         return logicOpState;
     }
 
+    public static int canonicalizeBlendState(int blendState) {
+        return (blendState & BlendState.ENABLE_BIT) == 0 ? 0 : blendState;
+    }
+
+    public static int canonicalizeDepthState(int depthState) {
+        return (depthState & DepthState.DEPTH_TEST_BIT) == 0
+                ? (depthState & DepthState.DEPTH_MASK_BIT)
+                : depthState;
+    }
+
+    public static int canonicalizeLogicOpState(int logicOpState) {
+        return (logicOpState & LogicOpState.ENABLE_BIT) == 0 ? 0 : logicOpState;
+    }
+
     /**
      * Only used to create a pipeline (legacy path); not part of equals/hashCode. Pipelines are
      * compatible with any render pass that has the same attachment formats and subpass dependencies, so they are keyed by those.

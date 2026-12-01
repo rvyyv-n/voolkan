@@ -747,6 +747,7 @@ public class VkCommandEncoder implements CommandEncoder {
             } else if (gpuBuffer.isClosed()) {
                 throw new IllegalStateException("Destination buffer is closed");
             } else {
+                flushPendingColorClear(vkGpuTexture);
                 // ImageUtil.copyImageToBuffer records in-order on the active command buffer and flushes
                 // pending draws/uploads (or runs a fenced standalone transfer outside a frame) before
                 // returning so the callback always reads synchronized pixel data.
@@ -800,8 +801,13 @@ public class VkCommandEncoder implements CommandEncoder {
             } else if (gpuTexture2.isClosed()) {
                 throw new IllegalStateException("Destination texture is closed");
             } else {
-                var srcImage = ((VkGpuTexture) gpuTexture).getVulkanImage();
-                var dstImage = ((VkGpuTexture) gpuTexture2).getVulkanImage();
+                VkGpuTexture srcTex = (VkGpuTexture) gpuTexture;
+                VkGpuTexture dstTex = (VkGpuTexture) gpuTexture2;
+                flushPendingColorClear(srcTex);
+                flushPendingColorClear(dstTex);
+
+                var srcImage = srcTex.getVulkanImage();
+                var dstImage = dstTex.getVulkanImage();
 
                 VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
 
@@ -820,6 +826,13 @@ public class VkCommandEncoder implements CommandEncoder {
             }
         } else {
             throw new IllegalArgumentException("Invalid mipLevel " + mipLevel + ", must be >= 0 and < " + gpuTexture.getMipLevels() + " and < " + gpuTexture2.getMipLevels());
+        }
+    }
+
+    private void flushPendingColorClear(VkGpuTexture texture) {
+        if (texture.needsClear() && texture.getVulkanImage().aspect == VK_IMAGE_ASPECT_COLOR_BIT) {
+            texture.getFbo(null).bind();
+            Renderer.getInstance().endRenderPass();
         }
     }
 

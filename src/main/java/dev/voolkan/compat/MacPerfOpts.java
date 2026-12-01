@@ -26,7 +26,6 @@ public final class MacPerfOpts {
     private static final boolean DISABLE_DRAW_COALESCING = Boolean.getBoolean("voolkan.disableDrawCoalescing");
     private static final boolean DISABLE_TBDR_PASS_OPTS = Boolean.getBoolean("voolkan.disableTbdrPassOpts");
     private static final boolean DISABLE_MENU_BLUR_OPTS = Boolean.getBoolean("voolkan.disableMenuBlurOpts");
-    private static final boolean DISABLE_SHADER_OPTS_MAC = Boolean.getBoolean("voolkan.disableShaderOptsMac");
 
     private MacPerfOpts() {}
 
@@ -86,11 +85,6 @@ public final class MacPerfOpts {
     /** Phase 4: depth-less / LOAD_OP_DONT_CARE menu blur passes, blur PSO warm-up, and stale ScreenM guard (all platforms). */
     public static boolean menuBlurOpts() {
         return !DISABLE_MENU_BLUR_OPTS && TileGpuOpts.isEnabled();
-    }
-
-    /** Phase 5: macOS shaderc Vulkan 1.2 target-env flag (now applied unconditionally in SPIRVUtils). */
-    public static boolean shaderOptsMac() {
-        return !DISABLE_SHADER_OPTS_MAC && Platform.isMacOS();
     }
 
     /** Compact diagnostic summary for {@link StartupLog}. */

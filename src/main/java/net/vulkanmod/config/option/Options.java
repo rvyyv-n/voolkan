@@ -403,7 +403,7 @@ public abstract class Options {
                                                              minecraft.delayTextureReload();
                                                          }
 
-                                                         if (oldValue != value) {
+                                                         if (oldValue != value && WorldRenderer.getInstance() != null) {
                                                              WorldRenderer.getInstance()
                                                                           .resetSampler();
                                                          }
@@ -430,8 +430,10 @@ public abstract class Options {
                                                       if (mcOptions.textureFiltering().get() == TextureFilteringMethod.ANISOTROPIC
                                                           && !oldValue.equals(value)) {
                                                           minecraft.delayTextureReload();
-                                                          WorldRenderer.getInstance()
-                                                                       .resetSampler();
+                                                          if (WorldRenderer.getInstance() != null) {
+                                                              WorldRenderer.getInstance()
+                                                                           .resetSampler();
+                                                          }
                                                       }
 
                                                       mcOptions.maxAnisotropyBit()
