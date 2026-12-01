@@ -187,6 +187,10 @@ public abstract class Pipeline {
         return List.copyOf(PIPELINES);
     }
 
+    public static void unregister(Pipeline pipeline) {
+        PIPELINES.remove(pipeline);
+    }
+
     public static void recreateDescriptorSets(int frames) {
         PIPELINES.forEach(pipeline -> {
             pipeline.destroyDescriptorSets();
@@ -279,14 +283,24 @@ public abstract class Pipeline {
     }
 
     public void scheduleCleanUp() {
-        MemoryManager.getInstance().addFrameOp(this::cleanUp);
+        MemoryManager mm = MemoryManager.getInstance();
+        if (mm != null) {
+            mm.addFrameOp(this::cleanUp);
+        } else {
+            cleanUp();
+        }
     }
 
     public abstract void cleanUp();
 
     protected void destroyDescriptorSets() {
+        if (this.descriptorSets == null) {
+            return;
+        }
         for (DescriptorSets descriptorSets : this.descriptorSets) {
-            descriptorSets.cleanUp();
+            if (descriptorSets != null) {
+                descriptorSets.cleanUp();
+            }
         }
 
         this.descriptorSets = null;

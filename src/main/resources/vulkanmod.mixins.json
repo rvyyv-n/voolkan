@@ -144,6 +144,8 @@
     "qol.ForceClosePlayerChunkMixin",
     "qol.AsyncPackScanMixin",
     "qol.AsyncPackScreenMixin",
+    "qol.PackRepositoryAccessor",
+    "qol.FolderRepositorySourceAccessor",
     "qol.SkipPackWarningsMixin",
     "qol.FrustumAccessor",
     "qol.SelfPotionParticleMixin",

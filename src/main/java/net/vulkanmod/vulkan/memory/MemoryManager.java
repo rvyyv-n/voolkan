@@ -110,6 +110,7 @@ public class MemoryManager {
             this.freeBuffers(frame);
             this.freeImages(frame);
             this.doFrameOps(frame);
+            this.freeSegments(frame);
         }
 
 //        buffers.values().forEach(buffer -> freeBuffer(buffer.getId(), buffer.getAllocation()));
@@ -240,12 +241,15 @@ public class MemoryManager {
         }
     }
 
-    public PointerBuffer Map(long allocation) {
-        PointerBuffer data = MemoryUtil.memAllocPointer(1);
-
-        vmaMapMemory(ALLOCATOR, allocation, data);
-
-        return data;
+    public long map(long allocation) {
+        try (MemoryStack stack = stackPush()) {
+            PointerBuffer data = stack.mallocPointer(1);
+            int result = vmaMapMemory(ALLOCATOR, allocation, data);
+            if (result != VK_SUCCESS) {
+                throw new RuntimeException("Failed to map memory: %s".formatted(VkResult.decode(result)));
+            }
+            return data.get(0);
+        }
     }
 
     public static void freeBuffer(long buffer, long allocation) {

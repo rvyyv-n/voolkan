@@ -552,6 +552,9 @@ public abstract class Options {
                                     mcOptions.mipmapLevels().set(value);
                                     minecraft.updateMaxMipLevel(value);
                                     minecraft.delayTextureReload();
+                                    if (WorldRenderer.getInstance() != null) {
+                                        WorldRenderer.getInstance().resetSampler();
+                                    }
                                 },
                                 () -> mcOptions.mipmapLevels().get())
                                 .setTranslator(v -> Component.literal(String.valueOf(v)))

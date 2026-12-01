@@ -56,7 +56,8 @@ public final class PackMetadataCache {
     private static final String CACHE_FILE_NAME = "pack-meta.json";
 
     private static final ConcurrentHashMap<String, CacheEntry> CACHE = new ConcurrentHashMap<>();
-    private static final AtomicBoolean DISK_LOADED = new AtomicBoolean(false);
+    private static volatile boolean diskLoaded = false;
+    private static final Object DISK_LOAD_LOCK = new Object();
     private static final AtomicBoolean SAVE_SCHEDULED = new AtomicBoolean(false);
     private static final AtomicBoolean SAVE_DIRTY = new AtomicBoolean(false);
     private static final Object DISK_WRITE_LOCK = new Object();
@@ -161,9 +162,22 @@ public final class PackMetadataCache {
     }
 
     private static void ensureDiskLoaded() {
-        if (!DISK_LOADED.compareAndSet(false, true)) {
+        if (diskLoaded) {
             return;
         }
+        synchronized (DISK_LOAD_LOCK) {
+            if (diskLoaded) {
+                return;
+            }
+            try {
+                loadCacheFromDisk();
+            } finally {
+                diskLoaded = true;
+            }
+        }
+    }
+
+    private static void loadCacheFromDisk() {
         Path cacheFile = resolveCacheFile();
         if (!Files.isRegularFile(cacheFile)) {
             return;

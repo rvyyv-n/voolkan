@@ -262,6 +262,10 @@ public class DefaultMainPass implements MainPass {
     @Override
     public void cleanUp() {
         this.worldScale.release();
+        if (this.mainFramebuffer != null && this.mainFramebuffer != Renderer.getInstance().getSwapChain()) {
+            this.mainFramebuffer.cleanUp(true);
+            this.mainFramebuffer = null;
+        }
         this.mainRenderPass.cleanUp();
         this.auxRenderPass.cleanUp();
         cleanUpTilePasses();

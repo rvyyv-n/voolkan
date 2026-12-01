@@ -46,7 +46,7 @@ public class Buffer {
         }
 
         if (this.type.mappable() && this.dataPtr == 0L) {
-            this.dataPtr = MemoryManager.getInstance().Map(this.allocation).get(0);
+            this.dataPtr = MemoryManager.getInstance().map(this.allocation);
         }
     }
 

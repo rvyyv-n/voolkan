@@ -35,6 +35,7 @@ public class Framebuffer {
 
     boolean hasColorAttachment;
     boolean hasDepthAttachment;
+    private final boolean ownsImages;
 
     private VulkanImage colorAttachment;
     protected VulkanImage depthAttachment;
@@ -58,6 +59,7 @@ public class Framebuffer {
     // SwapChain
     protected Framebuffer() {
         this.name = null;
+        this.ownsImages = false;
     }
 
     public Framebuffer(Builder builder) {
@@ -70,6 +72,7 @@ public class Framebuffer {
         this.depthLinearFiltering = builder.depthLinearFiltering;
         this.hasColorAttachment = builder.hasColorAttachment;
         this.hasDepthAttachment = builder.hasDepthAttachment;
+        this.ownsImages = builder.createImages;
 
         if (builder.createImages)
             this.createImages();
@@ -224,7 +227,7 @@ public class Framebuffer {
     }
 
     public void cleanUp(boolean cleanImages) {
-        if (cleanImages) {
+        if (cleanImages && this.ownsImages) {
             if (this.colorAttachment != null)
                 this.colorAttachment.free();
 
