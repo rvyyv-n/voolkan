@@ -227,15 +227,24 @@ public class SwapChain extends Framebuffer {
                 createInfo.pNext(fullScreenExclusiveInfo.address());
             }
 
-            if (this.swapChainId != VK_NULL_HANDLE) {
-                this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
-                vkDestroySwapchainKHR(device, this.swapChainId, null);
-                DescriptorSets.bumpResourceEpoch();
-            }
+            long oldSwapChainId = this.swapChainId;
+            createInfo.oldSwapchain(oldSwapChainId);
 
             LongBuffer pSwapChain = stack.longs(VK_NULL_HANDLE);
 
             int result = vkCreateSwapchainKHR(device, createInfo, null, pSwapChain);
+
+            // Destroy the retired oldSwapchain and its views regardless of creation result per Vulkan spec.
+            if (oldSwapChainId != VK_NULL_HANDLE) {
+                if (this.swapChainImages != null) {
+                    this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
+                    this.swapChainImages.clear();
+                }
+                vkDestroySwapchainKHR(device, oldSwapChainId, null);
+                this.swapChainId = VK_NULL_HANDLE;
+                DescriptorSets.bumpResourceEpoch();
+            }
+
             Vulkan.checkResult(result, "Failed to create swap chain");
 
             this.swapChainId = pSwapChain.get(0);

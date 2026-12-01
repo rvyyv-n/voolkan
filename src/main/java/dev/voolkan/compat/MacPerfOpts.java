@@ -66,9 +66,9 @@ public final class MacPerfOpts {
         return !DISABLE_DESCRIPTOR_CACHE_PERSIST && isPlatformEligible();
     }
 
-    /** Phase 2B: coalesce empty culled terrain facings, trim redundant binds/allocs, and size DynamicUniforms. */
+    /** Phase 2B: coalesce empty culled terrain facings, trim redundant binds/allocs, and size DynamicUniforms (all platforms). */
     public static boolean drawCoalescing() {
-        return !DISABLE_DRAW_COALESCING && isPlatformEligible();
+        return !DISABLE_DRAW_COALESCING;
     }
 
     /** Phase 3: narrow TBDR barriers, mip-exact dynamic rendering, offscreen FBO batching, and WorldScale fixes. */
