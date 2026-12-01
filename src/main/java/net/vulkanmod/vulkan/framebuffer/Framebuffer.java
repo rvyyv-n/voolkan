@@ -35,6 +35,7 @@ public class Framebuffer {
 
     boolean hasColorAttachment;
     boolean hasDepthAttachment;
+    private final boolean ownsImages;
 
     private VulkanImage colorAttachment;
     protected VulkanImage depthAttachment;
@@ -58,6 +59,7 @@ public class Framebuffer {
     // SwapChain
     protected Framebuffer() {
         this.name = null;
+        this.ownsImages = false;
     }
 
     public Framebuffer(Builder builder) {
@@ -70,6 +72,7 @@ public class Framebuffer {
         this.depthLinearFiltering = builder.depthLinearFiltering;
         this.hasColorAttachment = builder.hasColorAttachment;
         this.hasDepthAttachment = builder.hasDepthAttachment;
+        this.ownsImages = builder.createImages;
 
         if (builder.createImages)
             this.createImages();
@@ -157,13 +160,7 @@ public class Framebuffer {
 
     /** View used as depth attachment: it must cover exactly one mip level. */
     private long legacyDepthView() {
-        if (this.depthAttachment == null) {
-            return VK_NULL_HANDLE;
-        }
-
-        return this.depthAttachment.mipLevels > 1
-                ? this.depthAttachment.getLevelImageView(Math.min(this.level, this.depthAttachment.mipLevels - 1))
-                : this.depthAttachment.getImageView();
+        return getDepthImageView();
     }
 
     public void beginRenderPass(VkCommandBuffer commandBuffer, RenderPass renderPass, MemoryStack stack) {
@@ -230,7 +227,7 @@ public class Framebuffer {
     }
 
     public void cleanUp(boolean cleanImages) {
-        if (cleanImages) {
+        if (cleanImages && this.ownsImages) {
             if (this.colorAttachment != null)
                 this.colorAttachment.free();
 
@@ -262,26 +259,33 @@ public class Framebuffer {
     }
 
     /**
-     * Returns a cached {@code LOAD_OP_LOAD / STORE_OP_STORE} render pass matching the attachments of
-     * {@code original} so an interrupted offscreen pass can be resumed without clearing prior draws.
+     * Returns a cached {@code LOAD_OP_LOAD / STORE_OP_STORE} render pass matching the attachments
+     * and colour final layout (dependency kind) of {@code original} so an interrupted offscreen
+     * pass can be resumed without clearing prior draws or triggering extra PSO compiles.
      */
     public RenderPass getOrCreateResumeLoadPass(RenderPass original) {
         boolean wantColor = this.hasColorAttachment && (original == null || original.getColorFormat() != 0);
         boolean wantDepth = this.hasDepthAttachment && (original == null || original.getDepthFormat() != 0);
-        int key = (wantColor ? 1 : 0) | (wantDepth ? 2 : 0);
-        if (key == 0) {
+        boolean colorAttachmentFinal = original != null
+                && original.getColorFormat() != 0
+                && original.getColorFinalLayout() == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        int key = (wantColor ? 1 : 0) | (wantDepth ? 2 : 0) | (colorAttachmentFinal ? 4 : 0);
+        if ((key & 3) == 0) {
             return original;
         }
         if (this.resumeLoadPasses == null) {
-            this.resumeLoadPasses = new RenderPass[4];
+            this.resumeLoadPasses = new RenderPass[8];
         }
         RenderPass pass = this.resumeLoadPasses[key];
         if (pass == null) {
+            int colorFinalLayout = colorAttachmentFinal
+                    ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                    : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             RenderPass.Builder builder = RenderPass.builder(this);
             if (wantColor && builder.getColorAttachmentInfo() != null) {
                 builder.getColorAttachmentInfo()
                        .setOps(VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE)
-                       .setFinalLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                       .setFinalLayout(colorFinalLayout);
             } else {
                 builder.dropColorAttachment();
             }
@@ -311,7 +315,13 @@ public class Framebuffer {
     }
 
     public long getDepthImageView() {
-        return depthAttachment.getImageView();
+        if (this.depthAttachment == null) {
+            return VK_NULL_HANDLE;
+        }
+
+        return this.depthAttachment.mipLevels > 1
+                ? this.depthAttachment.getLevelImageView(Math.min(this.level, this.depthAttachment.mipLevels - 1))
+                : this.depthAttachment.getImageView();
     }
 
     public VulkanImage getDepthAttachment() {

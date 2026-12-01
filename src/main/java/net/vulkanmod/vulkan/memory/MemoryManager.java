@@ -54,9 +54,12 @@ public class MemoryManager {
 
     private int currentFrame = 0;
     private int vmaFrameIndex = 0;
+    private boolean frameActive = false;
 
     private final ObjectArrayList<Buffer.BufferInfo>[] freeableBuffers = new ObjectArrayList[Frames];
     private final ObjectArrayList<VulkanImage>[] freeableImages = new ObjectArrayList[Frames];
+    private final ObjectArrayList<Buffer.BufferInfo> interFrameFreeableBuffers = new ObjectArrayList<>();
+    private final ObjectArrayList<VulkanImage> interFrameFreeableImages = new ObjectArrayList<>();
 
     private final ObjectArrayList<Runnable>[] frameOps = new ObjectArrayList[Frames];
     private final ObjectArrayList<Pair<AreaBuffer, Integer>>[] segmentsToFree = new ObjectArrayList[Frames];
@@ -98,6 +101,22 @@ public class MemoryManager {
         this.freeImages(frame);
         this.doFrameOps(frame);
         this.freeSegments(frame);
+        if (!this.interFrameFreeableBuffers.isEmpty()) {
+            // Attach buffers freed between frames (e.g. inter-frame one-shot staging buffers whose
+            // upload was just submitted) to this frame slot so they are destroyed only after this
+            // frame's fence completes.
+            this.freeableBuffers[frame].addAll(this.interFrameFreeableBuffers);
+            this.interFrameFreeableBuffers.clear();
+        }
+        if (!this.interFrameFreeableImages.isEmpty()) {
+            this.freeableImages[frame].addAll(this.interFrameFreeableImages);
+            this.interFrameFreeableImages.clear();
+        }
+        this.frameActive = true;
+    }
+
+    public synchronized void onFrameSubmitted() {
+        this.frameActive = false;
     }
 
     public void setCurrentFrame(int frame) {
@@ -105,12 +124,22 @@ public class MemoryManager {
         this.currentFrame = frame;
     }
 
-    public void freeAllBuffers() {
+    public synchronized void freeAllBuffers() {
         for (int frame = 0; frame < Frames; ++frame) {
             this.freeBuffers(frame);
             this.freeImages(frame);
             this.doFrameOps(frame);
+            this.freeSegments(frame);
         }
+        for (Buffer.BufferInfo bufferInfo : this.interFrameFreeableBuffers) {
+            freeBuffer(bufferInfo);
+        }
+        this.interFrameFreeableBuffers.clear();
+        for (VulkanImage image : this.interFrameFreeableImages) {
+            image.doFree();
+        }
+        this.interFrameFreeableImages.clear();
+        this.frameActive = false;
 
 //        buffers.values().forEach(buffer -> freeBuffer(buffer.getId(), buffer.getAllocation()));
 //        images.values().forEach(image -> image.doFree(this));
@@ -138,6 +167,9 @@ public class MemoryManager {
             }
 
             VmaAllocationCreateInfo allocationInfo = VmaAllocationCreateInfo.calloc(stack);
+            if (!mapped && requiredFlags == 0 && preferredFlags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+                allocationInfo.usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
+            }
             allocationInfo.requiredFlags(requiredFlags);
             if (preferredFlags != 0) {
                 allocationInfo.preferredFlags(preferredFlags);
@@ -212,7 +244,12 @@ public class MemoryManager {
                     stack.ints(Queue.getQueueFamilies().graphicsFamily, Queue.getQueueFamilies().computeFamily));
 
             VmaAllocationCreateInfo allocationInfo = VmaAllocationCreateInfo.calloc(stack);
-            allocationInfo.requiredFlags(memProperties);
+            if (memProperties == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+                allocationInfo.usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
+                allocationInfo.preferredFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            } else {
+                allocationInfo.requiredFlags(memProperties);
+            }
 
             int result = vmaCreateImage(ALLOCATOR, imageInfo, allocationInfo, pTextureImage, pTextureImageMemory, null);
             if (result != VK_SUCCESS) {
@@ -240,12 +277,15 @@ public class MemoryManager {
         }
     }
 
-    public PointerBuffer Map(long allocation) {
-        PointerBuffer data = MemoryUtil.memAllocPointer(1);
-
-        vmaMapMemory(ALLOCATOR, allocation, data);
-
-        return data;
+    public long map(long allocation) {
+        try (MemoryStack stack = stackPush()) {
+            PointerBuffer data = stack.mallocPointer(1);
+            int result = vmaMapMemory(ALLOCATOR, allocation, data);
+            if (result != VK_SUCCESS) {
+                throw new RuntimeException("Failed to map memory: %s".formatted(VkResult.decode(result)));
+            }
+            return data.get(0);
+        }
     }
 
     public static void freeBuffer(long buffer, long allocation) {
@@ -282,14 +322,22 @@ public class MemoryManager {
 
         checkBuffer(bufferInfo);
 
-        freeableBuffers[currentFrame].add(bufferInfo);
+        if (this.frameActive) {
+            freeableBuffers[currentFrame].add(bufferInfo);
+        } else {
+            interFrameFreeableBuffers.add(bufferInfo);
+        }
 
         if (DEBUG)
             stackTraces[currentFrame].add(new Throwable().getStackTrace());
     }
 
     public synchronized void addToFreeable(VulkanImage image) {
-        freeableImages[currentFrame].add(image);
+        if (this.frameActive) {
+            freeableImages[currentFrame].add(image);
+        } else {
+            interFrameFreeableImages.add(image);
+        }
     }
 
     public synchronized void addFrameOp(Runnable runnable) {
@@ -356,6 +404,32 @@ public class MemoryManager {
 
     public int getDeviceMemoryMB() {
         return bytesInMb(MemoryTypes.GPU_MEM.vkMemoryHeap.size());
+    }
+
+    /**
+     * Returns the GPU heap's effective VRAM budget in bytes (minimum of heap size and VMA budget
+     * when available), or {@code 0L} if memory properties have not been initialized yet.
+     */
+    public static long getEffectiveVramBudgetBytes() {
+        if (MemoryTypes.GPU_MEM == null || DeviceManager.memoryProperties == null) {
+            return 0L;
+        }
+        long heapSize = MemoryTypes.GPU_MEM.vkMemoryHeap.size();
+        long allocator = Vulkan.getAllocator();
+        if (allocator == 0L) {
+            return heapSize;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            int heapCount = DeviceManager.memoryProperties.memoryHeapCount();
+            int gpuHeapIdx = MemoryTypes.GPU_MEM.vkMemoryType.heapIndex();
+            if (gpuHeapIdx < 0 || gpuHeapIdx >= heapCount) {
+                return heapSize;
+            }
+            VmaBudget.Buffer vmaBudgets = VmaBudget.calloc(heapCount, stack);
+            vmaGetHeapBudgets(allocator, vmaBudgets);
+            long budget = vmaBudgets.get(gpuHeapIdx).budget();
+            return budget > 0L ? Math.min(heapSize, budget) : heapSize;
+        }
     }
 
     int bytesInMb(long bytes) {

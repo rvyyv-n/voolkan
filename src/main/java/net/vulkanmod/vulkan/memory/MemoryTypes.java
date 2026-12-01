@@ -7,7 +7,6 @@ package net.vulkanmod.vulkan.memory;
  */
 
 import net.vulkanmod.Initializer;
-import net.vulkanmod.config.Platform;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.memory.buffer.Buffer;
@@ -99,11 +98,6 @@ public class MemoryTypes {
         if (disabled || !isUnifiedMemory()) {
             return;
         }
-        boolean macOrApple = Platform.isMacOS()
-                || (DeviceManager.device != null && (DeviceManager.device.isApple() || DeviceManager.device.isMoltenVK()));
-        if (!macOrApple) {
-            return;
-        }
 
         int unifiedHeapIdx = GPU_MEM.vkMemoryType.heapIndex();
         VkMemoryType coherentType = null;
@@ -148,14 +142,14 @@ public class MemoryTypes {
 
     /**
      * Direct CPU-to-CPU copy between two persistently mapped buffers, flushing/invalidating VMA
-     * allocations when either side uses non-coherent unified memory.
+     * allocations when either side uses non-coherent memory.
      */
     public static void copyMappableBuffer(Buffer src, long srcOffset, Buffer dst, long dstOffset, long size) {
-        if (src.type instanceof UnifiedDirectMemory uSrc && !uSrc.isCoherent()) {
+        if (src.type instanceof MappableMemory mSrc && mSrc.requiresManualSync()) {
             Vma.vmaInvalidateAllocation(Vulkan.getAllocator(), src.getAllocation(), srcOffset, size);
         }
         MemoryUtil.memCopy(src.getDataPtr() + srcOffset, dst.getDataPtr() + dstOffset, size);
-        if (dst.type instanceof UnifiedDirectMemory uDst && !uDst.isCoherent()) {
+        if (dst.type instanceof MappableMemory mDst && mDst.requiresManualSync()) {
             Vma.vmaFlushAllocation(Vulkan.getAllocator(), dst.getAllocation(), dstOffset, size);
         }
     }
@@ -213,9 +207,11 @@ public class MemoryTypes {
 
         @Override
         public void createBuffer(Buffer buffer, long size) {
+            // Prefer DEVICE_LOCAL via VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE rather than requiring it
+            // strictly so 2 GB GPUs spill to system RAM instead of failing with OUT_OF_DEVICE_MEMORY.
             MemoryManager.getInstance().createBuffer(buffer, size,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | buffer.usage,
-                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0, false);
+                    0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
         }
 
         @Override
@@ -264,6 +260,10 @@ public class MemoryTypes {
         @Override
         public boolean mappable() {
             return true;
+        }
+
+        boolean requiresManualSync() {
+            return false;
         }
     }
 
@@ -315,17 +315,43 @@ public class MemoryTypes {
     }
 
     static class DeviceMappableMemory extends MappableMemory {
+        private final boolean coherent;
 
         DeviceMappableMemory(VkMemoryType vkMemoryType, VkMemoryHeap vkMemoryHeap) {
             super(Type.DEVICE_LOCAL, vkMemoryType, vkMemoryHeap);
+            this.coherent = (vkMemoryType.propertyFlags() & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
+        }
+
+        @Override
+        boolean requiresManualSync() {
+            return !this.coherent;
         }
 
         @Override
         public void createBuffer(Buffer buffer, long size) {
+            int requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+                    | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+                    | (this.coherent ? VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : 0);
+            int preferredFlags = this.coherent ? 0 : VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
             MemoryManager.getInstance().createBuffer(buffer, size,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | buffer.usage,
-                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+                    requiredFlags, preferredFlags, true);
+        }
+
+        @Override
+        public void copyToBuffer(Buffer buffer, ByteBuffer src, long size, long srcOffset, long dstOffset) {
+            super.copyToBuffer(buffer, src, size, srcOffset, dstOffset);
+            if (!this.coherent) {
+                Vma.vmaFlushAllocation(Vulkan.getAllocator(), buffer.getAllocation(), dstOffset, size);
+            }
+        }
+
+        @Override
+        public void copyFromBuffer(Buffer buffer, long size, ByteBuffer byteBuffer) {
+            if (!this.coherent) {
+                Vma.vmaInvalidateAllocation(Vulkan.getAllocator(), buffer.getAllocation(), 0, size);
+            }
+            super.copyFromBuffer(buffer, size, byteBuffer);
         }
     }
 
@@ -339,6 +365,11 @@ public class MemoryTypes {
 
         boolean isCoherent() {
             return this.coherent;
+        }
+
+        @Override
+        boolean requiresManualSync() {
+            return !this.coherent;
         }
 
         @Override

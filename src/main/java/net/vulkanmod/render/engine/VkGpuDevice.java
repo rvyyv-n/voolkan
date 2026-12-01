@@ -411,9 +411,13 @@ public class VkGpuDevice implements GpuDevice {
 
         EGlProgram eGlProgram = new EGlProgram(1, configName);
         eGlProgram.setupUniforms(pipeline, renderPipeline.getUniforms(), renderPipeline.getSamplers());
+        GraphicsPipeline oldPipeline = extPipeline.getPipeline();
         extPipeline.setProgram(eGlProgram);
-
         extPipeline.setPipeline(pipeline);
+        if (oldPipeline != null && oldPipeline != pipeline) {
+            Pipeline.unregister(oldPipeline);
+            oldPipeline.scheduleCleanUp();
+        }
     }
 
     @Environment(EnvType.CLIENT)

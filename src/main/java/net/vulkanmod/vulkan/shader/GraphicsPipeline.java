@@ -39,6 +39,7 @@ public class GraphicsPipeline extends Pipeline {
 
     private long vertShaderModule = 0;
     private long fragShaderModule = 0;
+    private boolean cleanedUp = false;
 
     GraphicsPipeline(Builder builder) {
         super(builder.name);
@@ -335,10 +336,19 @@ public class GraphicsPipeline extends Pipeline {
     }
 
     public void cleanUp() {
-        vkDestroyShaderModule(DeviceManager.vkDevice, vertShaderModule, null);
-        vkDestroyShaderModule(DeviceManager.vkDevice, fragShaderModule, null);
-        vertShaderModule = 0;
-        fragShaderModule = 0;
+        if (this.cleanedUp) {
+            return;
+        }
+        this.cleanedUp = true;
+
+        if (vertShaderModule != 0) {
+            vkDestroyShaderModule(DeviceManager.vkDevice, vertShaderModule, null);
+            vertShaderModule = 0;
+        }
+        if (fragShaderModule != 0) {
+            vkDestroyShaderModule(DeviceManager.vkDevice, fragShaderModule, null);
+            fragShaderModule = 0;
+        }
 
         vertexInputDescription.cleanUp();
 
@@ -349,11 +359,20 @@ public class GraphicsPipeline extends Pipeline {
         });
         graphicsPipelines.clear();
 
-        vkDestroyDescriptorSetLayout(DeviceManager.vkDevice, descriptorSetLayout, null);
-        vkDestroyPipelineLayout(DeviceManager.vkDevice, pipelineLayout, null);
+        if (descriptorSetLayout != VK_NULL_HANDLE) {
+            vkDestroyDescriptorSetLayout(DeviceManager.vkDevice, descriptorSetLayout, null);
+            descriptorSetLayout = VK_NULL_HANDLE;
+        }
+        if (pipelineLayout != VK_NULL_HANDLE) {
+            vkDestroyPipelineLayout(DeviceManager.vkDevice, pipelineLayout, null);
+            pipelineLayout = VK_NULL_HANDLE;
+        }
 
         PIPELINES.remove(this);
-        Renderer.getInstance().removeUsedPipeline(this);
+        Renderer renderer = Renderer.getInstance();
+        if (renderer != null) {
+            renderer.removeUsedPipeline(this);
+        }
     }
 
     static class VertexInputDescription {

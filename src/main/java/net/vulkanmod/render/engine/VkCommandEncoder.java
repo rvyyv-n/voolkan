@@ -417,7 +417,7 @@ public class VkCommandEncoder implements CommandEncoder {
         }
         else {
             if (TileGpuOpts.isEnabled() && Minecraft.getInstance().getMainRenderTarget().getDepthTexture() == depthAttachment) {
-                if (MacPerfOpts.tbdrPassOpts() && clearDepth == 1.0 && Renderer.getInstance().getMainPass().consumeCleanDepthAtOne()) {
+                if (clearDepth == 1.0 && Renderer.getInstance().getMainPass().consumeCleanDepthAtOne()) {
                     return;
                 }
                 VRenderSystem.clearDepth(clearDepth);
@@ -456,7 +456,8 @@ public class VkCommandEncoder implements CommandEncoder {
                 } else {
                     long dstOffset = gpuBufferSlice.offset();
 
-                    if (vkGpuBuffer.tryUnifiedUniformWrite(dstOffset, byteBuffer)) {
+                    if (vkGpuBuffer.tryUnifiedUniformWrite(dstOffset, byteBuffer)
+                            || vkGpuBuffer.tryDirectMappableWrite(dstOffset, byteBuffer)) {
                         return;
                     }
 
@@ -508,6 +509,7 @@ public class VkCommandEncoder implements CommandEncoder {
                         copyRegion.dstOffset(dstOffset);
 
                         vkCmdCopyBuffer(commandBuffer.handle, stagingBuffer.getId(), dstBufferId, copyRegion);
+                        vkGpuBuffer.markGpuAccess();
                     }
                 }
             }
@@ -745,10 +747,10 @@ public class VkCommandEncoder implements CommandEncoder {
             } else if (gpuBuffer.isClosed()) {
                 throw new IllegalStateException("Destination buffer is closed");
             } else {
-                endOffscreenPassIfOpen();
-                // The copy must be submitted before the buffer is read: record it on a one-off command
-                // buffer, submit and wait, then run the callback (the cherry-picked version recorded the
-                // copy on a command buffer that was never submitted, so the read saw stale data)
+                flushPendingColorClear(vkGpuTexture);
+                // ImageUtil.copyImageToBuffer records in-order on the active command buffer and flushes
+                // pending draws/uploads (or runs a fenced standalone transfer outside a frame) before
+                // returning so the callback always reads synchronized pixel data.
                 ImageUtil.copyImageToBuffer(vkGpuBuffer.getBuffer(), vkGpuTexture.getVulkanImage(), mipLevel,
                                             width, height, xOffset, yOffset, dstOffset, width, height);
 
@@ -799,8 +801,13 @@ public class VkCommandEncoder implements CommandEncoder {
             } else if (gpuTexture2.isClosed()) {
                 throw new IllegalStateException("Destination texture is closed");
             } else {
-                var srcImage = ((VkGpuTexture) gpuTexture).getVulkanImage();
-                var dstImage = ((VkGpuTexture) gpuTexture2).getVulkanImage();
+                VkGpuTexture srcTex = (VkGpuTexture) gpuTexture;
+                VkGpuTexture dstTex = (VkGpuTexture) gpuTexture2;
+                flushPendingColorClear(srcTex);
+                flushPendingColorClear(dstTex);
+
+                var srcImage = srcTex.getVulkanImage();
+                var dstImage = dstTex.getVulkanImage();
 
                 VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
 
@@ -819,6 +826,13 @@ public class VkCommandEncoder implements CommandEncoder {
             }
         } else {
             throw new IllegalArgumentException("Invalid mipLevel " + mipLevel + ", must be >= 0 and < " + gpuTexture.getMipLevels() + " and < " + gpuTexture2.getMipLevels());
+        }
+    }
+
+    private void flushPendingColorClear(VkGpuTexture texture) {
+        if (texture.needsClear() && texture.getVulkanImage().aspect == VK_IMAGE_ASPECT_COLOR_BIT) {
+            texture.getFbo(null).bind();
+            Renderer.getInstance().endRenderPass();
         }
     }
 
@@ -890,6 +904,7 @@ public class VkCommandEncoder implements CommandEncoder {
                     }
 
                     VkGpuBuffer gpuBuffer1 = (VkGpuBuffer) gpuBufferSlice.buffer();
+                    gpuBuffer1.markGpuAccess();
 
                     UBO ubo = pipeline.getUBO(blockBinding);
                     ubo.setUseGlobalBuffer(false);
@@ -974,11 +989,13 @@ public class VkCommandEncoder implements CommandEncoder {
         VkCommandBuffer vkCommandBuffer = Renderer.getCommandBuffer();
         VkGpuBuffer vertexBuffer = (VkGpuBuffer) renderPass.vertexBuffers[0];
         if (vertexBuffer != null) {
+            vertexBuffer.markGpuAccess();
             renderer.bindVertexBuffer(vkCommandBuffer, vertexBuffer.buffer.getId(), vertexBuffer.offset);
         }
 
         if (renderPass.indexBuffer != null) {
             VkGpuBuffer indexBuffer = (VkGpuBuffer) renderPass.indexBuffer;
+            indexBuffer.markGpuAccess();
 
             int vkIndexType = switch (indexType) {
                 case SHORT -> VK_INDEX_TYPE_UINT16;
@@ -1051,6 +1068,7 @@ public class VkCommandEncoder implements CommandEncoder {
             }
 
             VkGpuBuffer gpuBuffer = (VkGpuBuffer) gpuBufferSlice.buffer();
+            gpuBuffer.markGpuAccess();
 
             ubo.setUseGlobalBuffer(false);
             ubo.getBufferSlice().set(gpuBuffer.buffer, gpuBuffer.getDynamicBaseOffset() + gpuBufferSlice.offset(), (int) gpuBufferSlice.length());

@@ -1,5 +1,11 @@
 package net.vulkanmod.vulkan.memory.buffer;
 
+/*
+ * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
+ * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
+ * return and free currentBuffer across updateFrameCount() and free() to prevent 64 MB staging leaks.
+ */
+
 import it.unimi.dsi.fastutil.Stack;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
@@ -13,11 +19,24 @@ public class StagingBuffers {
     public void updateFrameCount(int frames) {
         // Here we are sure every upload has finished,
         // every buffer can return available
+        if (currentBuffer != null) {
+            currentBuffer.reset();
+            availableBuffers.push(currentBuffer);
+            currentBuffer = null;
+        }
+        inFrame = false;
+
         if (usedBuffersByFrame != null) {
             for (var bufferList : usedBuffersByFrame) {
                 for (var buffer : bufferList) {
+                    buffer.reset();
                     availableBuffers.push(buffer);
                 }
+                bufferList.clear();
+            }
+            int maxCached = frames + 1;
+            while (availableBuffers instanceof ObjectArrayList<StagingBuffer> list && list.size() > maxCached) {
+                availableBuffers.pop().scheduleFree();
             }
         }
         else {
@@ -25,8 +44,6 @@ public class StagingBuffers {
                 availableBuffers.push(new StagingBuffer());
             }
         }
-
-        currentBuffer = null;
 
         usedBuffersByFrame = new ObjectArrayList[frames];
 
@@ -80,9 +97,18 @@ public class StagingBuffers {
     }
 
     public void free() {
-        for (var bufferList : usedBuffersByFrame) {
-            for (var buffer : bufferList) {
-                buffer.scheduleFree();
+        if (currentBuffer != null) {
+            currentBuffer.scheduleFree();
+            currentBuffer = null;
+        }
+        inFrame = false;
+
+        if (usedBuffersByFrame != null) {
+            for (var bufferList : usedBuffersByFrame) {
+                for (var buffer : bufferList) {
+                    buffer.scheduleFree();
+                }
+                bufferList.clear();
             }
         }
 

@@ -401,6 +401,9 @@ public abstract class Options {
                                                          if ((oldValue == TextureFilteringMethod.ANISOTROPIC && value != TextureFilteringMethod.ANISOTROPIC)
                                                              || (value == TextureFilteringMethod.ANISOTROPIC && oldValue != TextureFilteringMethod.ANISOTROPIC)) {
                                                              minecraft.delayTextureReload();
+                                                         }
+
+                                                         if (oldValue != value && WorldRenderer.getInstance() != null) {
                                                              WorldRenderer.getInstance()
                                                                           .resetSampler();
                                                          }
@@ -427,8 +430,10 @@ public abstract class Options {
                                                       if (mcOptions.textureFiltering().get() == TextureFilteringMethod.ANISOTROPIC
                                                           && !oldValue.equals(value)) {
                                                           minecraft.delayTextureReload();
-                                                          WorldRenderer.getInstance()
-                                                                       .resetSampler();
+                                                          if (WorldRenderer.getInstance() != null) {
+                                                              WorldRenderer.getInstance()
+                                                                           .resetSampler();
+                                                          }
                                                       }
 
                                                       mcOptions.maxAnisotropyBit()
@@ -552,6 +557,9 @@ public abstract class Options {
                                     mcOptions.mipmapLevels().set(value);
                                     minecraft.updateMaxMipLevel(value);
                                     minecraft.delayTextureReload();
+                                    if (WorldRenderer.getInstance() != null) {
+                                        WorldRenderer.getInstance().resetSampler();
+                                    }
                                 },
                                 () -> mcOptions.mipmapLevels().get())
                                 .setTranslator(v -> Component.literal(String.valueOf(v)))

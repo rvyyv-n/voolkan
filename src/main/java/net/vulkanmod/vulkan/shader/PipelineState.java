@@ -63,7 +63,7 @@ public class PipelineState {
         depthState |= depthTest ? DepthState.DEPTH_TEST_BIT : 0;
         depthState |= depthMask ? DepthState.DEPTH_MASK_BIT : 0;
 
-        if (depthTest || !MacPerfOpts.isPlatformEligible()) {
+        if (depthTest) {
             depthState |= DepthState.encodeDepthFun(glDepthFun);
         }
 
@@ -75,17 +75,28 @@ public class PipelineState {
     }
 
     public static int encodeLogicOpState(boolean enabled, int glLogicOpFun) {
-        if (!enabled && MacPerfOpts.isPlatformEligible()) {
+        if (!enabled) {
             return 0;
         }
 
-        int logicOpState = 0;
-
-        logicOpState |= enabled ? LogicOpState.ENABLE_BIT : 0;
-
+        int logicOpState = LogicOpState.ENABLE_BIT;
         logicOpState |= LogicOpState.encodeLogicOpFun(glLogicOpFun);
 
         return logicOpState;
+    }
+
+    public static int canonicalizeBlendState(int blendState) {
+        return (blendState & BlendState.ENABLE_BIT) == 0 ? 0 : blendState;
+    }
+
+    public static int canonicalizeDepthState(int depthState) {
+        return (depthState & DepthState.DEPTH_TEST_BIT) == 0
+                ? (depthState & DepthState.DEPTH_MASK_BIT)
+                : depthState;
+    }
+
+    public static int canonicalizeLogicOpState(int logicOpState) {
+        return (logicOpState & LogicOpState.ENABLE_BIT) == 0 ? 0 : logicOpState;
     }
 
     /**
@@ -326,12 +337,11 @@ public class PipelineState {
         public static final int FACTOR_MASK = 0x1F;
 
         public static int getState(BlendInfo blendInfo) {
-            if (!blendInfo.enabled && MacPerfOpts.isPlatformEligible()) {
+            if (!blendInfo.enabled) {
                 return 0;
             }
 
-            int s = 0;
-            s |= blendInfo.enabled ? ENABLE_BIT : 0;
+            int s = ENABLE_BIT;
             s |= encode(blendInfo.srcRgbFactor, SRC_RGB_OFFSET, FACTOR_MASK);
             s |= encode(blendInfo.dstRgbFactor, DST_RGB_OFFSET, FACTOR_MASK);
             s |= encode(blendInfo.srcAlphaFactor, SRC_A_OFFSET, FACTOR_MASK);

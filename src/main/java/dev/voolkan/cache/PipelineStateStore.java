@@ -6,6 +6,7 @@ package dev.voolkan.cache;
 
 import net.fabricmc.loader.api.FabricLoader;
 import net.vulkanmod.Initializer;
+import net.vulkanmod.vulkan.shader.PipelineState;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -133,13 +134,21 @@ public final class PipelineStateStore {
         }
 
         Path path = getStorePath();
-        List<StateRecord> loaded = load(path,
-                reason -> Initializer.LOGGER.warn("Ignoring pipeline state ledger {}: {}", path, reason));
+        boolean[] normalized = {false};
+        List<StateRecord> loaded = loadInternal(path,
+                reason -> Initializer.LOGGER.warn("Ignoring pipeline state ledger {}: {}", path, reason),
+                normalized);
+        int added = 0;
         for (StateRecord rec : loaded) {
             if (OBSERVED.size() >= MAX_ENTRIES) {
                 break;
             }
-            OBSERVED.add(rec);
+            if (OBSERVED.add(rec)) {
+                added++;
+            }
+        }
+        if (normalized[0] || added < loaded.size()) {
+            DIRTY.set(true);
         }
     }
 
@@ -229,6 +238,10 @@ public final class PipelineStateStore {
      * on any corruption, truncation, or version mismatch.
      */
     public static List<StateRecord> decode(byte[] fileBytes, Consumer<String> reject) {
+        return decodeInternal(fileBytes, reject, null);
+    }
+
+    private static List<StateRecord> decodeInternal(byte[] fileBytes, Consumer<String> reject, boolean[] normalizedOut) {
         if (fileBytes.length < HEADER_SIZE) {
             reject.accept("file too short (" + fileBytes.length + " bytes)");
             return List.of();
@@ -289,9 +302,15 @@ public final class PipelineStateStore {
             String name = new String(nameBytes, StandardCharsets.UTF_8);
 
             int assemblyRasterState = payload.getInt();
-            int blendState = payload.getInt();
-            int depthState = payload.getInt();
-            int logicOp = payload.getInt();
+            int rawBlendState = payload.getInt();
+            int rawDepthState = payload.getInt();
+            int rawLogicOp = payload.getInt();
+            int blendState = PipelineState.canonicalizeBlendState(rawBlendState);
+            int depthState = PipelineState.canonicalizeDepthState(rawDepthState);
+            int logicOp = PipelineState.canonicalizeLogicOpState(rawLogicOp);
+            if (normalizedOut != null && (blendState != rawBlendState || depthState != rawDepthState || logicOp != rawLogicOp)) {
+                normalizedOut[0] = true;
+            }
             int colorMask = payload.getInt();
             int colorFormat = payload.getInt();
             int depthFormat = payload.getInt();
@@ -319,6 +338,10 @@ public final class PipelineStateStore {
 
     /** Reads and validates the state ledger file. Never throws. */
     public static List<StateRecord> load(Path path, Consumer<String> reject) {
+        return loadInternal(path, reject, null);
+    }
+
+    private static List<StateRecord> loadInternal(Path path, Consumer<String> reject, boolean[] normalizedOut) {
         try {
             if (!Files.isRegularFile(path)) {
                 return List.of();
@@ -330,7 +353,7 @@ public final class PipelineStateStore {
                 return List.of();
             }
 
-            return decode(Files.readAllBytes(path), reject);
+            return decodeInternal(Files.readAllBytes(path), reject, normalizedOut);
         } catch (IOException | RuntimeException e) {
             reject.accept("read failed: " + e);
             return List.of();

@@ -138,6 +138,11 @@ public final class AsyncPackScanner {
      * without stalling the UI thread.
      */
     public static void prewarmFolderAsync(Path packDir, Minecraft mc, Runnable onMainThreadComplete) {
+        prewarmFolderAsync(packDir, PackType.CLIENT_RESOURCES, mc, onMainThreadComplete);
+    }
+
+    public static void prewarmFolderAsync(Path packDir, PackType packType, Minecraft mc, Runnable onMainThreadComplete) {
+        PackType effectiveType = packType != null ? packType : PackType.CLIENT_RESOURCES;
         DirectoryValidator validator = mc.directoryValidator();
         CompletableFuture.supplyAsync(() -> {
             List<DiscoveredPack> discovered = new ArrayList<>();
@@ -170,7 +175,7 @@ public final class AsyncPackScanner {
                                 entry.path(),
                                 info,
                                 entry.supplier(),
-                                PackType.CLIENT_RESOURCES,
+                                effectiveType,
                                 PREWARM_SELECTION_CONFIG
                         );
                     } catch (Throwable t) {

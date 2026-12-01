@@ -72,6 +72,8 @@ public abstract class VRenderSystem {
     public static MappedBuffer texelSize = new MappedBuffer(2 * 4);
 
     public static float alphaCutout = 0.0f;
+    /** Terrain fragment filter mode: 0 = shader sampleNearest, 1 = RGSS, 2 = hardware VK_FILTER_NEAREST. */
+    public static int terrainFilterMode = 0;
 
     private static boolean depthBiasEnabled = false;
     private static float depthBiasConstant = 0.0f;

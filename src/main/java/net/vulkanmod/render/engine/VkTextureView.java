@@ -1,5 +1,11 @@
 package net.vulkanmod.render.engine;
 
+/*
+ * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
+ * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
+ * guard fboCache cleanup inside close() idempotency check and clear fboCache.
+ */
+
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceMap;
@@ -31,10 +37,11 @@ public class VkTextureView extends GpuTextureView {
         if (!this.closed) {
             this.closed = true;
             this.texture().removeViews();
-        }
 
-        for (VkFbo fbo : this.fboCache.values()) {
-            fbo.close();
+            for (VkFbo fbo : this.fboCache.values()) {
+                fbo.close();
+            }
+            this.fboCache.clear();
         }
     }
 
