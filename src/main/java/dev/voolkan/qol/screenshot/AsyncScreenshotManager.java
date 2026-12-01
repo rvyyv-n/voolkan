@@ -15,6 +15,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 import net.vulkanmod.Initializer;
+import net.vulkanmod.gl.VkGlFramebuffer;
 import net.vulkanmod.render.engine.VkGpuTexture;
 import net.vulkanmod.render.texture.ImageUploadHelper;
 import net.vulkanmod.vulkan.Renderer;
@@ -495,6 +496,7 @@ public final class AsyncScreenshotManager {
         // to the main target via Renderer.bindGraphicsPipeline().
         Framebuffer prevFb = renderer.getBoundFramebuffer();
         RenderPass prevRp = renderer.getBoundRenderPass();
+        VkGlFramebuffer prevGlFb = VkGlFramebuffer.getBoundFramebuffer();
 
         renderer.endRenderPass(commandBuffer);
         if (MacPerfOpts.inlineImageUploads()) {
@@ -611,11 +613,14 @@ public final class AsyncScreenshotManager {
                     action));
             return RecordOutcome.RECORDED;
         } finally {
-            resumePreviousPass(renderer, prevFb, prevRp);
+            resumePreviousPass(renderer, prevFb, prevRp, prevGlFb);
         }
     }
 
-    private static void resumePreviousPass(Renderer renderer, @Nullable Framebuffer prevFb, @Nullable RenderPass prevRp) {
+    private static void resumePreviousPass(Renderer renderer,
+                                           @Nullable Framebuffer prevFb,
+                                           @Nullable RenderPass prevRp,
+                                           @Nullable VkGlFramebuffer prevGlFb) {
         if (prevFb == null || !Renderer.isRecording()) {
             return;
         }
@@ -624,8 +629,10 @@ public final class AsyncScreenshotManager {
             return;
         }
         RenderPass resumePass = prevFb.getOrCreateResumeLoadPass(prevRp);
-        if (resumePass != null) {
-            renderer.beginRenderPass(resumePass, prevFb);
+        if (resumePass != null && renderer.beginRenderPass(resumePass, prevFb)) {
+            if (prevGlFb != null && prevGlFb.getFramebuffer() == prevFb) {
+                VkGlFramebuffer.restoreBoundFramebuffer(prevGlFb);
+            }
         }
     }
 

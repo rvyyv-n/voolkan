@@ -204,9 +204,13 @@ public class DefaultMainPass implements MainPass {
         Framebuffer framebuffer = this.mainFramebuffer;
 
         VulkanImage colorAttachment = framebuffer.getColorAttachment();
+        emitMainColorReuseBarrierIfNeeded(commandBuffer);
         colorAttachment.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
-        Renderer.getInstance().beginRenderPass(this.mainRenderPass, framebuffer);
+        // Preserve prior mid-frame contents when re-entering after Renderer.flushCmds().
+        RenderPass pass = this.mainTargetStartedThisFrame ? this.auxRenderPass : this.mainRenderPass;
+        Renderer.getInstance().beginRenderPass(pass, framebuffer);
+        this.mainTargetStartedThisFrame = true;
 
         Renderer.setViewport(0, 0, framebuffer.getWidth(), framebuffer.getHeight(), stack);
 

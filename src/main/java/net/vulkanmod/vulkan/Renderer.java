@@ -163,13 +163,15 @@ public class Renderer {
 
     private final List<Runnable> onResizeCallbacks = new ObjectArrayList<>();
 
+    public static final int MAX_FRAME_QUEUE = 5;
+
     public Renderer() {
         device = Vulkan.getVkDevice();
         framesNum = clampFrameQueue(Initializer.CONFIG.frameQueueSize);
     }
 
     private static int clampFrameQueue(int size) {
-        return Math.max(1, Math.min(size, 5));
+        return Math.max(1, Math.min(size, MAX_FRAME_QUEUE));
     }
 
     public static void setLineWidth(float width) {

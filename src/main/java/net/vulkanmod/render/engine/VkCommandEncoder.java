@@ -745,10 +745,9 @@ public class VkCommandEncoder implements CommandEncoder {
             } else if (gpuBuffer.isClosed()) {
                 throw new IllegalStateException("Destination buffer is closed");
             } else {
-                endOffscreenPassIfOpen();
-                // The copy must be submitted before the buffer is read: record it on a one-off command
-                // buffer, submit and wait, then run the callback (the cherry-picked version recorded the
-                // copy on a command buffer that was never submitted, so the read saw stale data)
+                // ImageUtil.copyImageToBuffer records in-order on the active command buffer and flushes
+                // pending draws/uploads (or runs a fenced standalone transfer outside a frame) before
+                // returning so the callback always reads synchronized pixel data.
                 ImageUtil.copyImageToBuffer(vkGpuBuffer.getBuffer(), vkGpuTexture.getVulkanImage(), mipLevel,
                                             width, height, xOffset, yOffset, dstOffset, width, height);
 

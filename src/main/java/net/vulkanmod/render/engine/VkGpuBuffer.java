@@ -86,10 +86,10 @@ public class VkGpuBuffer extends GpuBuffer {
                 && Renderer.getInstance() != null;
 
         if (ringUniform) {
-            // Allocate (framesNum + 2) per-frame regions, advanced monotonically per submission serial,
-            // so even sparsely updated UBOs and inter-frame writes never overwrite a slot still read
-            // by any in-flight GPU frame and never require a separate transferCb vkQueueSubmit + semaphore.
-            this.ringFrames = Renderer.getFramesNum() + 2;
+            // Allocate (max(framesNum, MAX_FRAME_QUEUE) + 2) per-frame regions, advanced monotonically
+            // per submission serial, so live frameQueueSize growth, sparsely updated UBOs, and
+            // inter-frame writes never wrap onto a slot still read by an in-flight GPU frame.
+            this.ringFrames = Math.max(Renderer.getFramesNum(), Renderer.MAX_FRAME_QUEUE) + 2;
             this.ringSlotsPerFrame = INITIAL_RING_SLOTS_PER_FRAME;
             this.ringAlignedStride = UniformBuffer.getAlignedSize((int) size);
             long totalSize = (long) this.ringFrames * this.ringSlotsPerFrame * this.ringAlignedStride;

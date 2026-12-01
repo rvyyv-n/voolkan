@@ -38,6 +38,10 @@ public class VkGlFramebuffer {
         boundFramebuffer = null;
     }
 
+    public static void restoreBoundFramebuffer(VkGlFramebuffer glFramebuffer) {
+        boundFramebuffer = glFramebuffer;
+    }
+
     public static void beginRendering(VkGlFramebuffer glFramebuffer) {
         boolean begunRendering = glFramebuffer.beginRendering();
 

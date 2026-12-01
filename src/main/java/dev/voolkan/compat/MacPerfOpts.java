@@ -51,9 +51,9 @@ public final class MacPerfOpts {
         return !DISABLE_INLINE_IMAGE_UPLOADS && isPlatformEligible();
     }
 
-    /** Phase 1C: per-frame-slot swapchain depth attachments for unserialized CPU/GPU frame overlap. */
+    /** Phase 1C: per-frame-slot swapchain depth attachments for unserialized CPU/GPU frame overlap (all platforms). */
     public static boolean perFrameDepth() {
-        return !DISABLE_PER_FRAME_DEPTH && isPlatformEligible();
+        return !DISABLE_PER_FRAME_DEPTH;
     }
 
     /** Phase 1D: defer vkAcquireNextImageKHR out of runTick HEAD until swapchain access. */
