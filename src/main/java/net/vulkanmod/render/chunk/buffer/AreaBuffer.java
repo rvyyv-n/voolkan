@@ -231,7 +231,10 @@ public class AreaBuffer {
             UploadManager.INSTANCE.copyBuffer(this.buffer, dst);
         }
 
-        // TODO: moving only used segments causes corruption
+        // Live-segment compaction (moveUsedSegments) is intentionally deferred:
+        // (1) vertex segments have paramsPtr == 0 and span 7 QuadFacing draw-parameter slots,
+        // (2) MemoryManager.segmentsToFree queues raw element offsets across in-flight frames, and
+        // (3) the intrusive freeHead list must be rebuilt atomically with segment relocation.
 //        moveUsedSegments(dst);
 
         this.buffer.scheduleFree();

@@ -174,7 +174,7 @@ public class DefaultMainPass implements MainPass {
     @Override
     public void begin(VkCommandBuffer commandBuffer, MemoryStack stack) {
         if (this.worldScale.isActive()) {
-            if (MacPerfOpts.tbdrPassOpts() && !this.worldScale.isPassStartedThisFrame()) {
+            if (TileGpuOpts.isEnabled() && !this.worldScale.isPassStartedThisFrame()) {
                 return;
             }
             // Re-entering mid-world (e.g. Renderer.flushCmds): resume the scaled world pass preserving its contents
@@ -318,7 +318,7 @@ public class DefaultMainPass implements MainPass {
             if (this.worldScale.isBoundPass(boundRenderPass))
                 return;
 
-            if (MacPerfOpts.tbdrPassOpts() && !this.worldScale.isPassStartedThisFrame()) {
+            if (TileGpuOpts.isEnabled() && !this.worldScale.isPassStartedThisFrame()) {
                 this.worldScale.beginPassOnDemand(false, false);
                 return;
             }
@@ -347,7 +347,7 @@ public class DefaultMainPass implements MainPass {
     @Override
     public boolean rebindMainTarget(boolean clearColor, boolean clearDepth) {
         if (this.worldScale.isActive()) {
-            if (MacPerfOpts.tbdrPassOpts() && !this.worldScale.isPassStartedThisFrame()) {
+            if (TileGpuOpts.isEnabled() && !this.worldScale.isPassStartedThisFrame()) {
                 return this.worldScale.beginPassOnDemand(clearColor, clearDepth);
             }
             rebindMainTarget();
@@ -414,15 +414,18 @@ public class DefaultMainPass implements MainPass {
         if (TileGpuOpts.isEnabled()) {
             // Keep depth STORE_OP_STORE because GuiRenderer.prepare() may open offscreen PiP/item-atlas
             // passes before GuiRenderer.draw() resumes swapchain rendering via auxRenderPass (LOAD_OP_LOAD).
-            // On macOS TBDR, fold the upcoming pre-GUI clearDepth(1.0) into mainClearDepthPass (LOAD_OP_CLEAR)
-            // so TRACY_BLIT (depthWrite=false) leaves depth pristine at 1.0 and skips vkCmdClearAttachments.
+            // Fold the upcoming pre-GUI clearDepth(1.0) into mainClearDepthPass (LOAD_OP_CLEAR) so
+            // TRACY_BLIT (depthWrite=false) leaves depth pristine at 1.0 and skips vkCmdClearAttachments.
             RenderPass pass;
-            if (MacPerfOpts.tbdrPassOpts() && this.mainClearDepthPass != null) {
+            if (this.mainClearDepthPass != null) {
                 VRenderSystem.clearDepth(1.0);
                 pass = this.mainClearDepthPass;
             } else {
                 pass = this.mainRenderPass;
             }
+            VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
+            Renderer.getInstance().endRenderPass(commandBuffer);
+            emitMainColorReuseBarrierIfNeeded(commandBuffer);
             Renderer.getInstance().beginRenderPass(pass, this.mainFramebuffer);
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 Renderer.setViewport(0, 0, this.mainFramebuffer.getWidth(), this.mainFramebuffer.getHeight(), stack);
@@ -536,9 +539,11 @@ public class DefaultMainPass implements MainPass {
         }
         else {
             ensureSwapChainAcquiredIfNeeded();
-            if (isMainRenderPass(boundRenderPass))
+            if (isMainRenderPass(boundRenderPass)
+                    || (this.mainColorOnlyDiscardPass != null && boundRenderPass == this.mainColorOnlyDiscardPass))
                 Renderer.getInstance().endRenderPass(commandBuffer);
             activeFramebuffer = this.mainFramebuffer;
+            this.mainColorNeedsReuseBarrier = false;
         }
 
         try (MemoryStack stack = MemoryStack.stackPush()) {

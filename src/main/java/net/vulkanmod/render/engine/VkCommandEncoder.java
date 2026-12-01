@@ -417,7 +417,7 @@ public class VkCommandEncoder implements CommandEncoder {
         }
         else {
             if (TileGpuOpts.isEnabled() && Minecraft.getInstance().getMainRenderTarget().getDepthTexture() == depthAttachment) {
-                if (MacPerfOpts.tbdrPassOpts() && clearDepth == 1.0 && Renderer.getInstance().getMainPass().consumeCleanDepthAtOne()) {
+                if (clearDepth == 1.0 && Renderer.getInstance().getMainPass().consumeCleanDepthAtOne()) {
                     return;
                 }
                 VRenderSystem.clearDepth(clearDepth);
@@ -456,7 +456,8 @@ public class VkCommandEncoder implements CommandEncoder {
                 } else {
                     long dstOffset = gpuBufferSlice.offset();
 
-                    if (vkGpuBuffer.tryUnifiedUniformWrite(dstOffset, byteBuffer)) {
+                    if (vkGpuBuffer.tryUnifiedUniformWrite(dstOffset, byteBuffer)
+                            || vkGpuBuffer.tryDirectMappableWrite(dstOffset, byteBuffer)) {
                         return;
                     }
 
@@ -508,6 +509,7 @@ public class VkCommandEncoder implements CommandEncoder {
                         copyRegion.dstOffset(dstOffset);
 
                         vkCmdCopyBuffer(commandBuffer.handle, stagingBuffer.getId(), dstBufferId, copyRegion);
+                        vkGpuBuffer.markGpuAccess();
                     }
                 }
             }
@@ -889,6 +891,7 @@ public class VkCommandEncoder implements CommandEncoder {
                     }
 
                     VkGpuBuffer gpuBuffer1 = (VkGpuBuffer) gpuBufferSlice.buffer();
+                    gpuBuffer1.markGpuAccess();
 
                     UBO ubo = pipeline.getUBO(blockBinding);
                     ubo.setUseGlobalBuffer(false);
@@ -973,11 +976,13 @@ public class VkCommandEncoder implements CommandEncoder {
         VkCommandBuffer vkCommandBuffer = Renderer.getCommandBuffer();
         VkGpuBuffer vertexBuffer = (VkGpuBuffer) renderPass.vertexBuffers[0];
         if (vertexBuffer != null) {
+            vertexBuffer.markGpuAccess();
             renderer.bindVertexBuffer(vkCommandBuffer, vertexBuffer.buffer.getId(), vertexBuffer.offset);
         }
 
         if (renderPass.indexBuffer != null) {
             VkGpuBuffer indexBuffer = (VkGpuBuffer) renderPass.indexBuffer;
+            indexBuffer.markGpuAccess();
 
             int vkIndexType = switch (indexType) {
                 case SHORT -> VK_INDEX_TYPE_UINT16;
@@ -1050,6 +1055,7 @@ public class VkCommandEncoder implements CommandEncoder {
             }
 
             VkGpuBuffer gpuBuffer = (VkGpuBuffer) gpuBufferSlice.buffer();
+            gpuBuffer.markGpuAccess();
 
             ubo.setUseGlobalBuffer(false);
             ubo.getBufferSlice().set(gpuBuffer.buffer, gpuBuffer.getDynamicBaseOffset() + gpuBufferSlice.offset(), (int) gpuBufferSlice.length());

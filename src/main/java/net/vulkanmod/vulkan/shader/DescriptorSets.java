@@ -25,6 +25,7 @@ import org.lwjgl.vulkan.*;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.vulkan.VK10.*;
@@ -32,14 +33,14 @@ import static org.lwjgl.vulkan.VK10.vkDestroyDescriptorPool;
 
 public class DescriptorSets {
     private static final VkDevice DEVICE = Vulkan.getVkDevice();
-    private static long resourceEpoch = 1L;
+    private static final AtomicLong RESOURCE_EPOCH = new AtomicLong(1L);
 
     /**
      * Bumps the global descriptor-cache invalidation epoch whenever a VkBuffer, VkImageView, or
      * swapchain image view is destroyed so persistent caches never alias recycled native handles.
      */
     public static void bumpResourceEpoch() {
-        resourceEpoch++;
+        RESOURCE_EPOCH.incrementAndGet();
     }
 
     private final Pipeline pipeline;
@@ -205,16 +206,17 @@ public class DescriptorSets {
         final boolean persist = MacPerfOpts.persistentDescriptorCache();
         if (persist) {
             long currentSerial = Renderer.getInstance().nextSubmitSerial();
+            long epoch = RESOURCE_EPOCH.get();
             if (currentSerial != this.activeSubmitSerial) {
                 this.activeSubmitSerial = currentSerial;
                 this.usedThisSerial = 0;
-                if (this.cachedEpoch != resourceEpoch) {
+                if (this.cachedEpoch != epoch) {
                     this.currentIdx = -1;
                     this.usedCount = 0;
                     this.frameSetCache.clear();
-                    this.cachedEpoch = resourceEpoch;
+                    this.cachedEpoch = epoch;
                 }
-            } else if (this.cachedEpoch != resourceEpoch) {
+            } else if (this.cachedEpoch != epoch) {
                 // A resource was destroyed mid-frame: drop cache lookups immediately without
                 // overwriting any descriptor set already bound earlier in this command buffer.
                 this.currentIdx = -1;
@@ -222,7 +224,7 @@ public class DescriptorSets {
                 if (this.usedThisSerial == 0) {
                     this.usedCount = 0;
                 }
-                this.cachedEpoch = resourceEpoch;
+                this.cachedEpoch = epoch;
             }
         }
 

@@ -139,6 +139,9 @@ public class MemoryManager {
             }
 
             VmaAllocationCreateInfo allocationInfo = VmaAllocationCreateInfo.calloc(stack);
+            if (!mapped && requiredFlags == 0 && preferredFlags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+                allocationInfo.usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
+            }
             allocationInfo.requiredFlags(requiredFlags);
             if (preferredFlags != 0) {
                 allocationInfo.preferredFlags(preferredFlags);
@@ -213,7 +216,12 @@ public class MemoryManager {
                     stack.ints(Queue.getQueueFamilies().graphicsFamily, Queue.getQueueFamilies().computeFamily));
 
             VmaAllocationCreateInfo allocationInfo = VmaAllocationCreateInfo.calloc(stack);
-            allocationInfo.requiredFlags(memProperties);
+            if (memProperties == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+                allocationInfo.usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
+                allocationInfo.preferredFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            } else {
+                allocationInfo.requiredFlags(memProperties);
+            }
 
             int result = vmaCreateImage(ALLOCATOR, imageInfo, allocationInfo, pTextureImage, pTextureImageMemory, null);
             if (result != VK_SUCCESS) {
@@ -360,6 +368,32 @@ public class MemoryManager {
 
     public int getDeviceMemoryMB() {
         return bytesInMb(MemoryTypes.GPU_MEM.vkMemoryHeap.size());
+    }
+
+    /**
+     * Returns the GPU heap's effective VRAM budget in bytes (minimum of heap size and VMA budget
+     * when available), or {@code 0L} if memory properties have not been initialized yet.
+     */
+    public static long getEffectiveVramBudgetBytes() {
+        if (MemoryTypes.GPU_MEM == null || DeviceManager.memoryProperties == null) {
+            return 0L;
+        }
+        long heapSize = MemoryTypes.GPU_MEM.vkMemoryHeap.size();
+        long allocator = Vulkan.getAllocator();
+        if (allocator == 0L) {
+            return heapSize;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            int heapCount = DeviceManager.memoryProperties.memoryHeapCount();
+            int gpuHeapIdx = MemoryTypes.GPU_MEM.vkMemoryType.heapIndex();
+            if (gpuHeapIdx < 0 || gpuHeapIdx >= heapCount) {
+                return heapSize;
+            }
+            VmaBudget.Buffer vmaBudgets = VmaBudget.calloc(heapCount, stack);
+            vmaGetHeapBudgets(allocator, vmaBudgets);
+            long budget = vmaBudgets.get(gpuHeapIdx).budget();
+            return budget > 0L ? Math.min(heapSize, budget) : heapSize;
+        }
     }
 
     int bytesInMb(long bytes) {

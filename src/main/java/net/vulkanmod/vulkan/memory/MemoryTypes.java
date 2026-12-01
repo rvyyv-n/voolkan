@@ -7,7 +7,6 @@ package net.vulkanmod.vulkan.memory;
  */
 
 import net.vulkanmod.Initializer;
-import net.vulkanmod.config.Platform;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.memory.buffer.Buffer;
@@ -97,11 +96,6 @@ public class MemoryTypes {
     private static void initUnifiedDirectWrite() {
         boolean disabled = Boolean.getBoolean("voolkan.disableUnifiedDirectWrite");
         if (disabled || !isUnifiedMemory()) {
-            return;
-        }
-        boolean macOrApple = Platform.isMacOS()
-                || (DeviceManager.device != null && (DeviceManager.device.isApple() || DeviceManager.device.isMoltenVK()));
-        if (!macOrApple) {
             return;
         }
 
@@ -213,9 +207,11 @@ public class MemoryTypes {
 
         @Override
         public void createBuffer(Buffer buffer, long size) {
+            // Prefer DEVICE_LOCAL via VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE rather than requiring it
+            // strictly so 2 GB GPUs spill to system RAM instead of failing with OUT_OF_DEVICE_MEMORY.
             MemoryManager.getInstance().createBuffer(buffer, size,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | buffer.usage,
-                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0, false);
+                    0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
         }
 
         @Override

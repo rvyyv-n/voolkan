@@ -165,8 +165,8 @@ public final class StartupLog {
         // Chosen default depth format
         sb.append("  Default depth format: ").append(formatName(Vulkan.getDefaultDepthFormat())).append('\n');
 
-        // Tile-GPU, unified-memory, and MoltenVK diagnostics
-        sb.append("  Tile GPU opts: ").append(TileGpuOpts.isEnabled() ? "enabled" : "disabled").append('\n');
+        // Render-pass, unified-memory, and MoltenVK diagnostics
+        sb.append("  Render-pass opts: ").append(TileGpuOpts.isEnabled() ? "enabled" : "disabled").append('\n');
         sb.append("  Unified direct-write: ");
         if (MemoryTypes.unifiedDirectWriteActive) {
             sb.append("enabled (coherent=").append(MemoryTypes.isUnifiedDirectWriteCoherent()).append(')');
@@ -177,10 +177,8 @@ public final class StartupLog {
         sb.append("  VK_EXT_layer_settings: ")
           .append(Vulkan.layerSettingsSupported ? "advertised" : "not advertised")
           .append('\n');
-        sb.append("  MVK_CONFIG env: ").append(formatMvkConfigEnv());
-        if (MacPerfOpts.isPlatformEligible()) {
-            sb.append('\n').append("  macOS perf opts: ").append(MacPerfOpts.describeActive());
-        }
+        sb.append("  MVK_CONFIG env: ").append(formatMvkConfigEnv()).append('\n');
+        sb.append("  Perf opts: ").append(MacPerfOpts.describeActive());
 
         return sb.toString();
     }

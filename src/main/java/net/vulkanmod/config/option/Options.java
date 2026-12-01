@@ -401,6 +401,9 @@ public abstract class Options {
                                                          if ((oldValue == TextureFilteringMethod.ANISOTROPIC && value != TextureFilteringMethod.ANISOTROPIC)
                                                              || (value == TextureFilteringMethod.ANISOTROPIC && oldValue != TextureFilteringMethod.ANISOTROPIC)) {
                                                              minecraft.delayTextureReload();
+                                                         }
+
+                                                         if (oldValue != value) {
                                                              WorldRenderer.getInstance()
                                                                           .resetSampler();
                                                          }

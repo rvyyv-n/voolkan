@@ -13,6 +13,7 @@ import net.vulkanmod.render.chunk.util.Util;
 import net.vulkanmod.render.texture.ImageUploadHelper;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Synchronization;
+import net.vulkanmod.vulkan.memory.MemoryManager;
 import net.vulkanmod.vulkan.memory.MemoryTypes;
 import org.lwjgl.system.MemoryUtil;
 
@@ -22,17 +23,37 @@ import static org.lwjgl.system.libc.LibCString.nmemcpy;
 import static org.lwjgl.vulkan.VK10.*;
 
 public class StagingBuffer extends Buffer {
-    private static final long DEFAULT_SIZE = 64 * 1024 * 1024;
-    private static final long UNIFIED_DEFAULT_SIZE = 16 * 1024 * 1024;
+    private static final long DEFAULT_SIZE = 64L * 1024 * 1024;
+    private static final long MEDIUM_VRAM_DEFAULT_SIZE = 32L * 1024 * 1024;
+    private static final long COMPACT_DEFAULT_SIZE = 16L * 1024 * 1024;
+    private static final long LOW_VRAM_THRESHOLD_BYTES = 2560L * 1024 * 1024;    // 2.5 GiB (2 GB class GPUs)
+    private static final long MEDIUM_VRAM_THRESHOLD_BYTES = 4608L * 1024 * 1024; // 4.5 GiB (4 GB class GPUs)
 
     public StagingBuffer() {
         this(defaultSize());
     }
 
     private static long defaultSize() {
-        return (MemoryTypes.unifiedDirectWriteActive && MacPerfOpts.unifiedGpuBuffers())
-                ? UNIFIED_DEFAULT_SIZE
-                : DEFAULT_SIZE;
+        boolean unifiedDirectWrite = MemoryTypes.unifiedDirectWriteActive && MacPerfOpts.unifiedGpuBuffers();
+        return selectDefaultSize(MemoryManager.getEffectiveVramBudgetBytes(), unifiedDirectWrite);
+    }
+
+    /**
+     * Selects the per-slot staging buffer size from the GPU's effective VRAM budget and
+     * unified-memory direct-write state: 16 MB for unified memory or 2 GB class GPUs, 32 MB for
+     * 4 GB class GPUs, and 64 MB otherwise.
+     */
+    public static long selectDefaultSize(long vramBudgetBytes, boolean unifiedDirectWrite) {
+        if (unifiedDirectWrite) {
+            return COMPACT_DEFAULT_SIZE;
+        }
+        if (vramBudgetBytes > 0L && vramBudgetBytes <= LOW_VRAM_THRESHOLD_BYTES) {
+            return COMPACT_DEFAULT_SIZE;
+        }
+        if (vramBudgetBytes > 0L && vramBudgetBytes <= MEDIUM_VRAM_THRESHOLD_BYTES) {
+            return MEDIUM_VRAM_DEFAULT_SIZE;
+        }
+        return DEFAULT_SIZE;
     }
 
     public StagingBuffer(long size) {
