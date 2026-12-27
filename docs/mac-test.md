@@ -5,7 +5,7 @@ One-page test pass for Apple Silicon Macs (M1 and later; Intel Macs are untested
 ## Setup
 
 1. Install **Minecraft 1.21.11** with **Fabric Loader 0.18.4** (or newer) in **Prism Launcher** or the official **Minecraft Launcher**. Both launchers add `-XstartOnFirstThread` automatically on macOS.
-2. Drop `voolkan-1.5.0+1.21.11.jar` into the instance's `mods/` folder. Remove any other rendering mods (Sodium, Iris, upstream VulkanMod) for this test.
+2. Drop `voolkan-1.6.0+1.21.11.jar` into the instance's `mods/` folder. Remove any other rendering mods (Sodium, Iris, upstream VulkanMod) for this test.
 3. For a clean defaults test, delete or move any old `config/vulkanmod_settings.json` before launching.
 
 ## Checklist
@@ -19,15 +19,15 @@ One-page test pass for Apple Silicon Macs (M1 and later; Intel Macs are untested
    - Press `F11` (or choose `Windowed Fullscreen` in Options → Video): enters instant borderless fullscreen without a Space animation, staying cleanly below the menu bar / camera notch on notched MacBooks (no clipped top menu text or FPS counter). Press `F11` again to return to windowed bounds.
    - In Options → Video, enable **Native macOS Fullscreen** and press Apply, then test `F11` and `Window Mode` switching: enters and exits a native macOS fullscreen Space cleanly, and switching back to Windowed or turning Native macOS Fullscreen off returns cleanly without getting stuck. Note which fullscreen mode feels better as a default.
 7. [ ] **Input feel, macOS defaults & menu blur:** Verify fresh macOS defaults:
-   - In Options → Other: **Low latency mode** is OFF (enables CPU/GPU overlap with per-frame depth attachments), **Render queue size** is `2`, and **Swapchain images** is `Auto` (slider capped at `3`).
-   - In Options → Optimizations: **Unique opaque layer** is OFF (enables Apple TBDR early-Z / HSR) and **Indirect Draw** is OFF.
+   - In Options → Video (Latency & Sync): **Low latency mode** is OFF (enables CPU/GPU overlap with per-frame depth attachments), **Render queue size** is `2`, and **Swapchain images** is `Auto` (slider capped at `3`).
+   - In Options → Performance (Advanced Engine): **Unique opaque layer** is OFF (enables Apple TBDR early-Z / HSR) and **Indirect Draw** is OFF.
    - Turn rapidly in-world for 30 s with VSync off and VSync on, noting mouse feel / latency and any stutter.
    - Press `ESC` (pause menu) and `E` (inventory) on first world join and repeatedly while facing dense terrain: the darkened/blurred background renders cleanly with no first-open hitch or frame-rate drop.
 8. [ ] **Reduce Resolution & World Resolution Scale:**
    - In Options → Video, toggle **Reduce Resolution** ON and press Apply: switches live (no restart) from full Retina to 1× logical resolution (confirm `Swapchain:` drops from e.g. `2940x1846` to `1470x923` in `logs/latest.log`), cursor hitboxes and UI scaling stay aligned, and toggling it back OFF restores full Retina cleanly. Also verify quitting with it ON and relaunching boots straight into 1× resolution.
-   - In Options → Video, test **World Resolution** at `75%` and `50%`, then back to `100%`. The 3D world renders upright at lower resolution while HUD, F3, crosshair, and menus stay Retina-sharp; resizing and returning to `100%` recover cleanly.
+   - In Options → Performance (Culling & Resolution), test **World Resolution** at `75%` and `50%`, then back to `100%`. The 3D world renders upright at lower resolution while HUD, F3, crosshair, and menus stay Retina-sharp; resizing and returning to `100%` recover cleanly.
 9. [ ] **Battery FPS Cap (MacBooks):**
-   - Verify **Battery FPS Cap** is visible in Options → Video (hidden on desktop Macs without a battery).
+   - Verify **Battery FPS Cap** is visible in Options → Video (Dynamic FPS) (hidden on desktop Macs without a battery).
    - Select **Preset → Battery** (stages 60 FPS cap / 60 Battery FPS Cap / 15 Background FPS Cap), press Apply (or set Battery FPS Cap to `40` manually with VSync off).
    - Unplug power: within ~5–10 s, FPS drops to the Battery FPS Cap. Plug AC back in: within ~5–10 s, FPS returns to the normal limit.
 10. [ ] **Both render paths:** Default is Dynamic (`renderPath: "auto"`). Optionally test Legacy by adding `-Dvoolkan.renderPath=legacy` to JVM arguments, loading the same world, and comparing F3 FPS and visuals (remove the flag afterwards).
@@ -38,16 +38,16 @@ One-page test pass for Apple Silicon Macs (M1 and later; Intel Macs are untested
 Once the base checklist above passes, run these quick A/B comparisons from the **same world and viewpoint** (stand still for ~15 s per run, **VSync OFF** — confirm `present mode IMMEDIATE` in `logs/latest.log` so a 60 Hz display doesn't mask differences — same render distance, and record F3 FPS / frame times):
 
 1. [ ] **Indirect Draw OFF (macOS default) vs ON:**
-   - Default on a fresh macOS config is **Indirect Draw: OFF** (`Options → Optimizations → Indirect Draw`, also restored by **Restore Defaults**).
+   - Default on a fresh macOS config is **Indirect Draw: OFF** (`Options → Performance → Advanced Engine → Indirect Draw`, also restored by **Restore Defaults**).
    - Measure FPS/frametimes with Indirect Draw **OFF**, then toggle it **ON**, press Apply, and measure the exact same viewpoint. Note whether ON is faster, slower, or causes any visual issues.
 2. [ ] **Low latency mode OFF (macOS default) vs ON:**
-   - Default on a fresh macOS config is **Low latency mode: OFF** (`Options → Other → Low latency mode`) with **Render queue size: 2**.
+   - Default on a fresh macOS config is **Low latency mode: OFF** (`Options → Video → Latency & Sync → Low latency mode`) with **Render queue size: 2**.
    - Compare uncapped FPS/frametimes and mouse feel with Low latency mode **OFF** vs **ON** from the same viewpoint.
 3. [ ] **Unique opaque layer OFF (macOS default) vs ON:**
-   - Default on a fresh macOS config is **Unique opaque layer: OFF** (`Options → Optimizations → Unique opaque layer`, splits solid terrain onto the no-`discard` early-Z shader for Apple TBDR HSR).
+   - Default on a fresh macOS config is **Unique opaque layer: OFF** (`Options → Performance → Advanced Engine → Unique opaque layer`, splits solid terrain onto the no-`discard` early-Z shader for Apple TBDR HSR).
    - Compare uncapped FPS/frametimes looking across dense terrain with Unique opaque layer **OFF** vs **ON**.
 4. [ ] **Reduce Resolution OFF (full Retina, default) vs ON (1× non-Retina):**
-   - Toggle **Reduce Resolution** (`Options → Video`) ON and press Apply (live, no restart). Compare uncapped FPS/frametimes and menu/inventory blur smoothness against full Retina (`OFF`) and against `World Resolution` at `65%`/`50%`.
+   - Toggle **Reduce Resolution** (`Options → Video`) ON and press Apply (live, no restart). Compare uncapped FPS/frametimes and menu/inventory blur smoothness against full Retina (`OFF`) and against `World Resolution` (`Options → Performance`) at `65%`/`50%`.
 5. [ ] **Dynamic vs Legacy render path:**
    - Default is **Dynamic** (`renderPath: "auto"`).
    - Add `-Dvoolkan.renderPath=legacy` to JVM arguments, launch into the same viewpoint, compare F3 FPS and visuals (including menu blur), then remove the flag.

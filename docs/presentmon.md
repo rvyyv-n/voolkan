@@ -21,7 +21,7 @@ PresentMon console 2.6.0 is installed by `winget` (`docs/dev-setup.md`). The scr
 
 ## What to capture
 
-One capture per setting, same scene and duration. Use `-Label` to name them, then change **one** thing at a time in Options → Other (config `vulkanmod_settings.json`):
+One capture per setting, same scene and duration. Use `-Label` to name them, then change **one** thing at a time in Options → Video (Latency & Sync; config `vulkanmod_settings.json`):
 
 | Label | Settings |
 |---|---|
