@@ -5,7 +5,7 @@ voolkan is an unofficial fork of **VulkanMod** and is not affiliated with or end
 ## Base project
 
 - **VulkanMod** (https://github.com/xCollateral/VulkanMod), Copyright its authors, led by **xCollateral**, licensed under the **GNU LGPL-3.0**. voolkan is based on upstream commit `7f69043` (VulkanMod 0.6.8+1.21.11). Files we changed carry a modification notice. Licence texts: `LICENSE` (LGPL-3.0) and `COPYING` (GPL-3.0, which the LGPL incorporates).
-- The VulkanMod logo (`src/main/resources/assets/vulkanmod/vlogo.png`) is upstream's and is kept only for the upstream README section below the voolkan introduction.
+- The VulkanMod logo (`src/main/resources/assets/vulkanmod/vlogo.png`) is an upstream VulkanMod asset retained in the repository.
 
 ## Code derived from other projects (inside the source tree)
 
@@ -37,6 +37,7 @@ Caveats (not legal advice, to be re-checked if anything changes):
 |---|---|---|
 | Fabric API modules (`fabric-api-base`, `fabric-resource-loader-v0/v1`, `fabric-rendering-v1`, `fabric-renderer-api-v1`, `fabric-rendering-fluids-v1`, `fabric-block-view-api-v2`, `fabric-lifecycle-events-v1`, `fabric-transitive-access-wideners-v1`) | Apache-2.0, FabricMC | https://www.apache.org/licenses/LICENSE-2.0.txt (no copy in `licenses/`, see Note) |
 | LWJGL: `lwjgl-vulkan`, `lwjgl-vma`, `lwjgl-shaderc` and their Windows/Linux/macOS natives | BSD-3-Clause, Lightweight Java Game Library | `licenses/BSD-3-Clause-LWJGL.txt` |
+| MoltenVK (`libMoltenVK.dylib`, inside `lwjgl-vulkan` macOS x64/arm64 natives) | Apache-2.0, The Brenwill Workshop Ltd. / Khronos Group | https://www.apache.org/licenses/LICENSE-2.0.txt (no copy in `licenses/`, see Note) |
 | Vulkan Memory Allocator (inside `lwjgl-vma`) | MIT, AMD GPUOpen | `licenses/MIT-VulkanMemoryAllocator.txt` |
 | Shaderc (inside `lwjgl-shaderc`) | Apache-2.0, Google | https://www.apache.org/licenses/LICENSE-2.0.txt (no copy in `licenses/`, see Note) |
 

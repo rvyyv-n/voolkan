@@ -33,9 +33,9 @@ Download [v1.6.0+1.21.11](https://github.com/rvyyv-n/voolkan/releases/tag/v1.6.0
 
 ### Requirements
 
-- **Minecraft & Loader:** Minecraft `1.21.11` with Fabric Loader `0.14.14+` (tested on `0.18.4`). Required Fabric API modules and LWJGL/MoltenVK natives are bundled in the jar.
+- **Minecraft & Loader:** Minecraft `1.21.11` with Fabric Loader `0.17.3+` (tested on `0.18.4`). Required Fabric API modules and LWJGL/MoltenVK natives are bundled in the jar.
 - **Windows:** 64-bit Windows with a Vulkan 1.2 GPU and driver (with or without `VK_KHR_dynamic_rendering`).
-- **macOS:** Apple Silicon (M1 or later; Intel Macs untested) via Prism Launcher or the official Minecraft Launcher (`-XstartOnFirstThread`).
+- **macOS:** Apple Silicon (M1 or later; Intel Macs untested). Launchers must pass `-XstartOnFirstThread` (Prism Launcher and the official Minecraft Launcher add this automatically).
 - **Linux:** Untested. Upstream's Linux natives are still bundled, but voolkan is only tested on Windows and macOS.
 
 ## Tested hardware
@@ -48,7 +48,7 @@ As a single measured reference run on an Apple M3 MacBook Air (75-mod pack, 16-c
 
 ## Compatibility
 
-voolkan replaces Minecraft's OpenGL renderer and declares `provides: vulkanmod`, so mods that replace the renderer, rely on OpenGL/Sodium internals, or hook vanilla fullscreen management will not work:
+voolkan replaces Minecraft's OpenGL renderer, so mods that replace the renderer, rely on OpenGL/Sodium internals, or hook vanilla fullscreen management will not work. It also declares `provides: vulkanmod`, which prevents loading alongside VulkanMod itself while allowing VulkanMod add-ons to load:
 
 - **Incompatible:** VulkanMod (do not install both), Sodium / Embeddium, Iris / Oculus, OptiFine / Canvas, Cubes Without Borders / Borderless Mining (use voolkan's built-in Windowed Fullscreen mode instead).
 - **Optional companion:** [Not Enough Vulkan](https://modrinth.com/mod/not-enough-vulkan).
@@ -83,6 +83,6 @@ On Windows PowerShell, run `.\gradlew build`. Output jars are written to `build/
 
 ## License and credits
 
-voolkan is licensed under the **[GNU LGPL-3.0](LICENSE)**. All credit for the base Vulkan renderer goes to **xCollateral** and the [VulkanMod](https://github.com/xCollateral/VulkanMod) contributors, whose original copyright notices are preserved and whose modified files carry LGPL modification notices.
+voolkan is licensed under the **[GNU LGPL-3.0](LICENSE)**. All credit for the base Vulkan renderer goes to **xCollateral** and the [VulkanMod](https://github.com/xCollateral/VulkanMod) contributors, whose original copyright notices are preserved; upstream files modified by voolkan carry LGPL modification notices.
 
-See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`licenses/`](licenses/) for third-party attributions and licenses, including Fabric API, LWJGL, Vulkan Memory Allocator, Shaderc, and early-2024 LGPL-3.0 Sodium light code via VulkanMod.
+See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`licenses/`](licenses/) for third-party attributions and licenses, including Fabric API, LWJGL, MoltenVK, Vulkan Memory Allocator, Shaderc, and early-2024 LGPL-3.0 Sodium light code via VulkanMod.

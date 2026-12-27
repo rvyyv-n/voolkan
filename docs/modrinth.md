@@ -11,7 +11,7 @@ Mirrors the live Modrinth project configuration and Markdown description for `vo
 | Summary (max 256 chars) | Vulkan renderer with Apple Silicon Mac support, performance improvements, quality-of-life features and older GPU support. Based on VulkanMod. |
 | Categories | Optimization, Utility |
 | Environment | Client (`client_side: required`, `server_side: unsupported`) |
-| Loader | Fabric (`0.14.14+`; tested on `0.18.4`) |
+| Loader | Fabric (`0.17.3+`; tested on `0.18.4`) |
 | Game version | `1.21.11` |
 | Licence | `LGPL-3.0-only` (`https://github.com/rvyyv-n/voolkan/blob/main/LICENSE`) |
 | Source | `https://github.com/rvyyv-n/voolkan` |
@@ -84,7 +84,7 @@ VulkanMod (by xCollateral and contributors) provides the core Vulkan rendering e
 ## Requirements
 
 - Minecraft: 1.21.11
-- Loader: Fabric Loader 0.14.14 or newer (tested on 0.18.4). Required Fabric API modules and LWJGL/MoltenVK natives are bundled in the mod jar.
+- Loader: Fabric Loader 0.17.3 or newer (tested on 0.18.4). Required Fabric API modules and LWJGL/MoltenVK natives are bundled in the mod jar.
 - Windows: 64-bit Windows with a GPU and driver supporting Vulkan 1.2 (works with or without `VK_KHR_dynamic_rendering`).
 - macOS: Apple Silicon (M1 or later; Intel Macs are untested). Launchers must pass `-XstartOnFirstThread` (Prism Launcher and the official Minecraft Launcher add this automatically).
 
@@ -113,5 +113,5 @@ Report issues on the [GitHub issue tracker](https://github.com/rvyyv-n/voolkan/i
 
 voolkan is licensed under the [GNU LGPL-3.0](https://github.com/rvyyv-n/voolkan/blob/main/LICENSE). All credit for the base Vulkan renderer goes to xCollateral and the [VulkanMod](https://github.com/xCollateral/VulkanMod) contributors. Upstream copyright notices are preserved, every modified upstream file carries an LGPL modification notice, and the full source code and commit history are available on [GitHub](https://github.com/rvyyv-n/voolkan).
 
-See [THIRD_PARTY_NOTICES.md](https://github.com/rvyyv-n/voolkan/blob/main/THIRD_PARTY_NOTICES.md) (and `licenses/` inside the repository and mod jar) for third-party attributions, including code adapted from Fabric API (Apache-2.0) and early-2024 LGPL-3.0 Sodium light code via VulkanMod, as well as bundled Fabric API modules (Apache-2.0), LWJGL (BSD-3-Clause), Vulkan Memory Allocator (MIT), and Shaderc (Apache-2.0).
+See [THIRD_PARTY_NOTICES.md](https://github.com/rvyyv-n/voolkan/blob/main/THIRD_PARTY_NOTICES.md) (and `licenses/` inside the repository and mod jar) for third-party attributions, including code adapted from Fabric API (Apache-2.0) and early-2024 LGPL-3.0 Sodium light code via VulkanMod, as well as bundled Fabric API modules (Apache-2.0), LWJGL (BSD-3-Clause), MoltenVK (Apache-2.0), Vulkan Memory Allocator (MIT), and Shaderc (Apache-2.0).
 ```
