@@ -13,7 +13,7 @@
 
 Not affiliated with or endorsed by the VulkanMod authors, Mojang, Microsoft, or FabricMC.
 
-## What voolkan adds
+## Features
 
 VulkanMod (by xCollateral and contributors) provides the core Vulkan rendering engine, multi-threaded chunk builder, and base culling. On top of that, voolkan adds:
 
@@ -23,7 +23,7 @@ VulkanMod (by xCollateral and contributors) provides the core Vulkan rendering e
 - **Visuals, culling & QoL:** Fullbright with keybind, granular fog controls (Blindness and Darkness always preserved), Clear Void, Smooth Zoom, view bobbing and low fire/shield options, particle limits/filters and frustum culling, native Cull Leaves, bake-time 2D item model gap fix, async F2 screenshots with optional OS clipboard copy, and faster pack/language reloads.
 - **Settings UI & diagnostics:** Five-tab settings screen with presets (Performance, Competitive, Balanced, Quality, Battery), mod-alias search, per-option/page reset, optional Mini-HUD and F3 frame-time/VRAM stats, one-click privacy-sanitized Copy Diagnostics, and plain-English startup failure dialogs.
 
-## Download & installation
+## Installation
 
 Download [v1.6.0+1.21.11](https://github.com/rvyyv-n/voolkan/releases/tag/v1.6.0%2B1.21.11) and drop the mod jar into your Fabric `mods` folder:
 
