@@ -15,6 +15,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 import net.vulkanmod.Initializer;
+import net.vulkanmod.gl.VkGlFramebuffer;
 import net.vulkanmod.render.engine.VkGpuTexture;
 import net.vulkanmod.render.texture.ImageUploadHelper;
 import net.vulkanmod.vulkan.Renderer;
@@ -495,6 +496,7 @@ public final class AsyncScreenshotManager {
         // to the main target via Renderer.bindGraphicsPipeline().
         Framebuffer prevFb = renderer.getBoundFramebuffer();
         RenderPass prevRp = renderer.getBoundRenderPass();
+        VkGlFramebuffer prevGlFb = VkGlFramebuffer.getBoundFramebuffer();
 
         renderer.endRenderPass(commandBuffer);
         if (MacPerfOpts.inlineImageUploads()) {
@@ -611,11 +613,14 @@ public final class AsyncScreenshotManager {
                     action));
             return RecordOutcome.RECORDED;
         } finally {
-            resumePreviousPass(renderer, prevFb, prevRp);
+            resumePreviousPass(renderer, prevFb, prevRp, prevGlFb);
         }
     }
 
-    private static void resumePreviousPass(Renderer renderer, @Nullable Framebuffer prevFb, @Nullable RenderPass prevRp) {
+    private static void resumePreviousPass(Renderer renderer,
+                                           @Nullable Framebuffer prevFb,
+                                           @Nullable RenderPass prevRp,
+                                           @Nullable VkGlFramebuffer prevGlFb) {
         if (prevFb == null || !Renderer.isRecording()) {
             return;
         }
@@ -624,29 +629,57 @@ public final class AsyncScreenshotManager {
             return;
         }
         RenderPass resumePass = prevFb.getOrCreateResumeLoadPass(prevRp);
-        if (resumePass != null) {
-            renderer.beginRenderPass(resumePass, prevFb);
+        if (resumePass != null && renderer.beginRenderPass(resumePass, prevFb)) {
+            if (prevGlFb != null && prevGlFb.getFramebuffer() == prevFb) {
+                VkGlFramebuffer.restoreBoundFramebuffer(prevGlFb);
+            }
         }
     }
 
     private static void completeReadbackOnMainThread(PendingReadback readback, boolean dispatchToWorker) {
-        byte[] rawBytes = null;
+        NativeImage directImage = null;
+        long offHeapRawPtr = MemoryUtil.NULL;
+        boolean copied = false;
         try {
             if (dispatchToWorker) {
                 long allocator = Vulkan.getAllocator();
                 if (allocator != 0L && readback.allocation != VK_NULL_HANDLE) {
                     Vma.vmaInvalidateAllocation(allocator, readback.allocation, 0L, VK_WHOLE_SIZE);
-                    rawBytes = copyFromStaging(allocator, readback);
+                    if (readback.downscaleFactor == 1) {
+                        directImage = new NativeImage(readback.width, readback.height, false);
+                        copied = copyFromStagingToPtr(allocator, readback, directImage.getPointer());
+                        if (!copied) {
+                            directImage.close();
+                            directImage = null;
+                        }
+                    } else {
+                        offHeapRawPtr = MemoryUtil.nmemAlloc(readback.byteSize);
+                        if (offHeapRawPtr != MemoryUtil.NULL) {
+                            copied = copyFromStagingToPtr(allocator, readback, offHeapRawPtr);
+                            if (!copied) {
+                                MemoryUtil.nmemFree(offHeapRawPtr);
+                                offHeapRawPtr = MemoryUtil.NULL;
+                            }
+                        }
+                    }
                 }
             }
         } catch (Throwable t) {
             Initializer.LOGGER.warn("Failed to read back async screenshot staging buffer", t);
-            rawBytes = null;
+            if (directImage != null) {
+                directImage.close();
+                directImage = null;
+            }
+            if (offHeapRawPtr != MemoryUtil.NULL) {
+                MemoryUtil.nmemFree(offHeapRawPtr);
+                offHeapRawPtr = MemoryUtil.NULL;
+            }
+            copied = false;
         } finally {
             destroyStagingBuffer(readback);
         }
 
-        if (rawBytes == null) {
+        if (!copied) {
             if (dispatchToWorker && readback.action.isFileSave()) {
                 deliverFailureMessage(readback.action.messageConsumer, "Failed to read back screenshot buffer");
             }
@@ -655,8 +688,8 @@ public final class AsyncScreenshotManager {
 
         ThreadPoolExecutor executor = getOrCreateWorker();
         PENDING_WORKER_JOBS.incrementAndGet();
-        ProcessCapturedBytesTask task = new ProcessCapturedBytesTask(
-                rawBytes, readback.width, readback.height,
+        ProcessCapturedPixelsTask task = new ProcessCapturedPixelsTask(
+                directImage, offHeapRawPtr, readback.width, readback.height,
                 readback.downscaleFactor, readback.isBgra, readback.action);
         try {
             executor.execute(task);
@@ -669,11 +702,10 @@ public final class AsyncScreenshotManager {
         }
     }
 
-    private static byte[] copyFromStaging(long allocator, PendingReadback readback) {
-        byte[] rawBytes = new byte[readback.byteSize];
+    private static boolean copyFromStagingToPtr(long allocator, PendingReadback readback, long dstPtr) {
         if (readback.mappedPtr != MemoryUtil.NULL) {
-            MemoryUtil.memByteBuffer(readback.mappedPtr, readback.byteSize).get(rawBytes);
-            return rawBytes;
+            MemoryUtil.memCopy(readback.mappedPtr, dstPtr, readback.byteSize);
+            return true;
         }
 
         // Defensive fallback if persistent mapping was unavailable.
@@ -682,15 +714,15 @@ public final class AsyncScreenshotManager {
             int res = Vma.vmaMapMemory(allocator, readback.allocation, pData);
             if (res != VK_SUCCESS) {
                 Initializer.LOGGER.warn("vmaMapMemory failed for screenshot readback: {}", res);
-                return null;
+                return false;
             }
             try {
-                MemoryUtil.memByteBuffer(pData.get(0), readback.byteSize).get(rawBytes);
+                MemoryUtil.memCopy(pData.get(0), dstPtr, readback.byteSize);
             } finally {
                 Vma.vmaUnmapMemory(allocator, readback.allocation);
             }
         }
-        return rawBytes;
+        return true;
     }
 
     private static void destroyStagingBuffer(PendingReadback readback) {
@@ -706,13 +738,27 @@ public final class AsyncScreenshotManager {
         readback.mappedPtr = MemoryUtil.NULL;
     }
 
-    private static void processCapturedBytes(byte[] rawBytes,
-                                             int width,
-                                             int height,
-                                             int downscaleFactor,
-                                             boolean isBgra,
-                                             CaptureAction action) {
-        NativeImage nativeImage = buildNativeImage(rawBytes, width, height, downscaleFactor, isBgra);
+    private static void processCapturedPixels(@Nullable NativeImage directImage,
+                                              long offHeapRawPtr,
+                                              int width,
+                                              int height,
+                                              int downscaleFactor,
+                                              boolean isBgra,
+                                              CaptureAction action) {
+        NativeImage nativeImage;
+        if (directImage != null) {
+            swizzlePixelsInPlace(directImage.getPointer(), width * height, isBgra);
+            nativeImage = directImage;
+        } else {
+            try {
+                nativeImage = buildDownscaledNativeImage(offHeapRawPtr, width, height, downscaleFactor, isBgra);
+            } finally {
+                if (offHeapRawPtr != MemoryUtil.NULL) {
+                    MemoryUtil.nmemFree(offHeapRawPtr);
+                }
+            }
+        }
+
         if (action.isFileSave()) {
             saveNativeImage(nativeImage, action.gameDirectory, action.screenshotName,
                     action.messageConsumer, action.copyToClipboard, action.win32OwnerHwnd);
@@ -740,65 +786,61 @@ public final class AsyncScreenshotManager {
     }
 
     /**
-     * Converts raw top-down 4-byte GPU pixels into a {@link NativeImage} (RGBA, opaque alpha).
-     * VulkanMod renders with an inverted viewport so row 0 is already the top of the screen
-     * (no Y-flip needed, matching {@link ScreenshotUtil}).
+     * Converts raw top-down 4-byte GPU pixels in-place inside {@code ptr} into NativeImage RGBA
+     * (opaque alpha) using 32-bit word operations. VulkanMod renders with an inverted viewport so
+     * row 0 is already the top of the screen (no Y-flip needed, matching {@link ScreenshotUtil}).
      */
-    private static NativeImage buildNativeImage(byte[] rawBytes,
-                                                int width,
-                                                int height,
-                                                int downscaleFactor,
-                                                boolean isBgra) {
+    public static void swizzlePixelsInPlace(long ptr, int pixelCount, boolean isBgra) {
+        long byteEnd = (long) pixelCount << 2;
+        if (isBgra) {
+            for (long off = 0L; off < byteEnd; off += 4L) {
+                int bgra = MemoryUtil.memGetInt(ptr + off);
+                // Memory [B, G, R, A] (LE int: A<<24 | R<<16 | G<<8 | B)
+                // -> NativeImage RGBA [R, G, B, 0xFF] (LE int: 0xFF<<24 | B<<16 | G<<8 | R)
+                int abgr = 0xFF000000
+                        | ((bgra & 0x000000FF) << 16)
+                        | (bgra & 0x0000FF00)
+                        | ((bgra >>> 16) & 0x000000FF);
+                MemoryUtil.memPutInt(ptr + off, abgr);
+            }
+        } else {
+            for (long off = 0L; off < byteEnd; off += 4L) {
+                MemoryUtil.memPutInt(ptr + off, MemoryUtil.memGetInt(ptr + off) | 0xFF000000);
+            }
+        }
+    }
+
+    private static NativeImage buildDownscaledNativeImage(long srcPtr,
+                                                          int width,
+                                                          int height,
+                                                          int downscaleFactor,
+                                                          boolean isBgra) {
         int outW = width / downscaleFactor;
         int outH = height / downscaleFactor;
         NativeImage nativeImage = new NativeImage(outW, outH, false);
         long dstPtr = nativeImage.getPointer();
 
-        if (downscaleFactor == 1) {
-            int pixelCount = width * height;
-            if (isBgra) {
-                for (int i = 0; i < pixelCount; i++) {
-                    int off = i << 2;
-                    int b = rawBytes[off] & 0xFF;
-                    int g = rawBytes[off + 1] & 0xFF;
-                    int r = rawBytes[off + 2] & 0xFF;
-                    // NativeImage Format.RGBA memory layout is [R, G, B, A] -> little-endian ABGR int.
-                    int abgr = 0xFF000000 | (b << 16) | (g << 8) | r;
-                    MemoryUtil.memPutInt(dstPtr + (long) off, abgr);
-                }
-            } else {
-                for (int i = 0; i < pixelCount; i++) {
-                    int off = i << 2;
-                    int r = rawBytes[off] & 0xFF;
-                    int g = rawBytes[off + 1] & 0xFF;
-                    int b = rawBytes[off + 2] & 0xFF;
-                    int abgr = 0xFF000000 | (b << 16) | (g << 8) | r;
-                    MemoryUtil.memPutInt(dstPtr + (long) off, abgr);
-                }
-            }
-            return nativeImage;
-        }
-
         int blockPixels = downscaleFactor * downscaleFactor;
         for (int oy = 0; oy < outH; oy++) {
             int srcBaseY = oy * downscaleFactor;
+            long dstRowPtr = dstPtr + ((long) oy * outW << 2);
             for (int ox = 0; ox < outW; ox++) {
                 int srcBaseX = ox * downscaleFactor;
                 int rSum = 0;
                 int gSum = 0;
                 int bSum = 0;
                 for (int dy = 0; dy < downscaleFactor; dy++) {
-                    int rowOff = (srcBaseY + dy) * width;
+                    long srcRowOff = ((long) (srcBaseY + dy) * width + srcBaseX) << 2;
                     for (int dx = 0; dx < downscaleFactor; dx++) {
-                        int off = (rowOff + srcBaseX + dx) << 2;
+                        int px = MemoryUtil.memGetInt(srcPtr + srcRowOff + ((long) dx << 2));
                         if (isBgra) {
-                            bSum += rawBytes[off] & 0xFF;
-                            gSum += rawBytes[off + 1] & 0xFF;
-                            rSum += rawBytes[off + 2] & 0xFF;
+                            bSum += px & 0xFF;
+                            gSum += (px >>> 8) & 0xFF;
+                            rSum += (px >>> 16) & 0xFF;
                         } else {
-                            rSum += rawBytes[off] & 0xFF;
-                            gSum += rawBytes[off + 1] & 0xFF;
-                            bSum += rawBytes[off + 2] & 0xFF;
+                            rSum += px & 0xFF;
+                            gSum += (px >>> 8) & 0xFF;
+                            bSum += (px >>> 16) & 0xFF;
                         }
                     }
                 }
@@ -806,7 +848,7 @@ public final class AsyncScreenshotManager {
                         | ((bSum / blockPixels) << 16)
                         | ((gSum / blockPixels) << 8)
                         | (rSum / blockPixels);
-                nativeImage.setPixelABGR(ox, oy, abgr);
+                MemoryUtil.memPutInt(dstRowPtr + ((long) ox << 2), abgr);
             }
         }
         return nativeImage;
@@ -1124,8 +1166,9 @@ public final class AsyncScreenshotManager {
         }
     }
 
-    private static final class ProcessCapturedBytesTask implements CancellableTask {
-        private final byte[] rawBytes;
+    private static final class ProcessCapturedPixelsTask implements CancellableTask {
+        private final @Nullable NativeImage directImage;
+        private final long offHeapRawPtr;
         private final int width;
         private final int height;
         private final int downscaleFactor;
@@ -1133,13 +1176,15 @@ public final class AsyncScreenshotManager {
         private final CaptureAction action;
         private final AtomicBoolean finalized = new AtomicBoolean(false);
 
-        ProcessCapturedBytesTask(byte[] rawBytes,
-                                 int width,
-                                 int height,
-                                 int downscaleFactor,
-                                 boolean isBgra,
-                                 CaptureAction action) {
-            this.rawBytes = rawBytes;
+        ProcessCapturedPixelsTask(@Nullable NativeImage directImage,
+                                  long offHeapRawPtr,
+                                  int width,
+                                  int height,
+                                  int downscaleFactor,
+                                  boolean isBgra,
+                                  CaptureAction action) {
+            this.directImage = directImage;
+            this.offHeapRawPtr = offHeapRawPtr;
             this.width = width;
             this.height = height;
             this.downscaleFactor = downscaleFactor;
@@ -1153,7 +1198,7 @@ public final class AsyncScreenshotManager {
                 return;
             }
             try {
-                processCapturedBytes(rawBytes, width, height, downscaleFactor, isBgra, action);
+                processCapturedPixels(directImage, offHeapRawPtr, width, height, downscaleFactor, isBgra, action);
             } finally {
                 PENDING_WORKER_JOBS.decrementAndGet();
             }
@@ -1162,6 +1207,15 @@ public final class AsyncScreenshotManager {
         @Override
         public void cancel() {
             if (finalized.compareAndSet(false, true)) {
+                if (directImage != null) {
+                    try {
+                        directImage.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (offHeapRawPtr != MemoryUtil.NULL) {
+                    MemoryUtil.nmemFree(offHeapRawPtr);
+                }
                 PENDING_WORKER_JOBS.decrementAndGet();
             }
         }

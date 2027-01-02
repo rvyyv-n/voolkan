@@ -7,8 +7,6 @@ package net.vulkanmod.vulkan.shader;
  */
 
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.TextureFilteringMethod;
 import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.util.MappedBuffer;
 
@@ -41,7 +39,7 @@ public class Uniforms {
 
         //Vec1i
         vec1i_uniformMap.put("EndPortalLayers", () -> 15);
-        vec1i_uniformMap.put("UseRgss", () -> Minecraft.getInstance().options.textureFiltering().get() == TextureFilteringMethod.RGSS ? 1 : 0);
+        vec1i_uniformMap.put("UseRgss", () -> VRenderSystem.terrainFilterMode);
         vec1i_uniformMap.put("CurrentTime", VRenderSystem::getCurrentTime);
 
         //Vec1

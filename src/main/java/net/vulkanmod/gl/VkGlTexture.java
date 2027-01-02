@@ -1,7 +1,14 @@
 package net.vulkanmod.gl;
 
+/*
+ * This file is part of VulkanMod (https://github.com/xCollateral/VulkanMod),
+ * licensed under the GNU LGPL-3.0. Modified by the voolkan project, 2026:
+ * evict wrapper VkGpuTexture entries when deleting GL textures.
+ */
+
 import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
 import net.vulkanmod.Initializer;
+import net.vulkanmod.render.engine.VkGpuTexture;
 import net.vulkanmod.vulkan.memory.MemoryManager;
 import net.vulkanmod.vulkan.texture.ImageUtil;
 import net.vulkanmod.vulkan.texture.SamplerManager;
@@ -65,6 +72,7 @@ public class VkGlTexture {
     }
 
     public static void glDeleteTextures(int i) {
+        VkGpuTexture.evictGlTexture(i);
         VkGlTexture glTexture = map.remove(i);
         VulkanImage image = glTexture != null ? glTexture.vulkanImage : null;
         if (image != null)

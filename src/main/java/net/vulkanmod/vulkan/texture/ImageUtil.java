@@ -64,13 +64,29 @@ public abstract class ImageUtil {
         }
     }
 
-    public static void downloadTexture(VulkanImage image, long ptr) {
-        flushInlineUploadIfNeeded(image);
-        try (MemoryStack stack = stackPush()) {
-            int prevLayout = image.getLevelLayout(0);
-            CommandPool.CommandBuffer commandBuffer = DeviceManager.getGraphicsQueue().beginCommands();
-            image.transitionLevelLayout(stack, commandBuffer.getHandle(), 0, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    private static void emitTransferToHostBarrier(MemoryStack stack, VkCommandBuffer commandBuffer, long bufferId) {
+        VkBufferMemoryBarrier.Buffer barrier = VkBufferMemoryBarrier.calloc(1, stack);
+        barrier.sType(VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER);
+        barrier.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
+        barrier.dstAccessMask(VK_ACCESS_HOST_READ_BIT);
+        barrier.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
+        barrier.dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED);
+        barrier.buffer(bufferId);
+        barrier.offset(0L);
+        barrier.size(VK_WHOLE_SIZE);
 
+        vkCmdPipelineBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_HOST_BIT,
+                0,
+                null,
+                barrier,
+                null);
+    }
+
+    public static void downloadTexture(VulkanImage image, long ptr) {
+        try (MemoryStack stack = stackPush()) {
             long imageSize = (long) image.width * image.height * image.formatSize;
 
             LongBuffer pStagingBuffer = stack.mallocLong(1);
@@ -79,19 +95,48 @@ public abstract class ImageUtil {
                                                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                                                      VK_MEMORY_PROPERTY_HOST_CACHED_BIT, false,
                                                      pStagingBuffer, pStagingAllocation, null);
+            try {
+                Renderer renderer = Renderer.getInstance();
+                if (renderer != null && Renderer.isRecording()) {
+                    VkCommandBuffer cb = Renderer.getCommandBuffer();
+                    renderer.endRenderPass(cb);
+                    if (MacPerfOpts.inlineImageUploads()) {
+                        ImageUploadHelper.INSTANCE.flushInlineTransitions(cb);
+                    }
+                    // Submit pending uploads/layout transitions before recording so levelLayouts match GPU state.
+                    renderer.submitUploads();
 
-            copyImageToBuffer(stack, commandBuffer.getHandle(), pStagingBuffer.get(0), image.getId(), 0, image.width,
-                              image.height, 0, 0, 0, 0, 0);
-            restoreLevelLayout(stack, commandBuffer.getHandle(), image, 0, prevLayout);
+                    int prevLayout = image.getLevelLayout(0);
+                    image.transitionLevelLayout(stack, cb, 0, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                    copyImageToBuffer(stack, cb, pStagingBuffer.get(0), image.getId(), 0, image.width,
+                                      image.height, 0, 0, 0, 0, 0);
+                    restoreLevelLayout(stack, cb, image, 0, prevLayout);
+                    emitTransferToHostBarrier(stack, cb, pStagingBuffer.get(0));
 
-            long fence = DeviceManager.getGraphicsQueue().submitCommands(commandBuffer);
-            vkWaitForFences(DeviceManager.vkDevice, fence, true, VUtil.UINT64_MAX);
-            commandBuffer.reset();
+                    renderer.flushCmds();
+                } else {
+                    if (renderer != null) {
+                        renderer.drainPendingStandaloneUploads();
+                    }
+                    int prevLayout = image.getLevelLayout(0);
+                    CommandPool.CommandBuffer commandBuffer = DeviceManager.getGraphicsQueue().beginCommands();
+                    image.transitionLevelLayout(stack, commandBuffer.getHandle(), 0, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 
-            MemoryManager.MapAndCopy(pStagingAllocation.get(0),
-                                     (data) -> VUtil.memcpy(data.getByteBuffer(0, (int) imageSize), ptr));
+                    copyImageToBuffer(stack, commandBuffer.getHandle(), pStagingBuffer.get(0), image.getId(), 0, image.width,
+                                      image.height, 0, 0, 0, 0, 0);
+                    restoreLevelLayout(stack, commandBuffer.getHandle(), image, 0, prevLayout);
+                    emitTransferToHostBarrier(stack, commandBuffer.getHandle(), pStagingBuffer.get(0));
 
-            MemoryManager.freeBuffer(pStagingBuffer.get(0), pStagingAllocation.get(0));
+                    long fence = DeviceManager.getGraphicsQueue().submitCommands(commandBuffer);
+                    vkWaitForFences(DeviceManager.vkDevice, fence, true, VUtil.UINT64_MAX);
+                    commandBuffer.reset();
+                }
+
+                MemoryManager.MapAndCopy(pStagingAllocation.get(0),
+                                         (data) -> VUtil.memcpy(data.getByteBuffer(0, (int) imageSize), ptr));
+            } finally {
+                MemoryManager.freeBuffer(pStagingBuffer.get(0), pStagingAllocation.get(0));
+            }
         }
     }
 
@@ -137,19 +182,43 @@ public abstract class ImageUtil {
                                          int width, int height, int xOffset, int yOffset,
                                          long bufferOffset, int bufferRowLength, int bufferImageHeight
     ) {
-        flushInlineUploadIfNeeded(image);
         try (MemoryStack stack = stackPush()) {
-            int prevLayout = image.getLevelLayout(mipLevel);
-            CommandPool.CommandBuffer commandBuffer = DeviceManager.getGraphicsQueue().beginCommands();
-            image.transitionLevelLayout(stack, commandBuffer.getHandle(), mipLevel, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            Renderer renderer = Renderer.getInstance();
+            if (renderer != null && Renderer.isRecording()) {
+                // Record the copy in-order on the active command buffer and flush so all pending
+                // draws, uploads, and layout transitions finish before the caller reads the buffer.
+                VkCommandBuffer cb = Renderer.getCommandBuffer();
+                renderer.endRenderPass(cb);
+                if (MacPerfOpts.inlineImageUploads()) {
+                    ImageUploadHelper.INSTANCE.flushInlineTransitions(cb);
+                }
+                renderer.submitUploads();
 
-            copyImageToBuffer(stack, commandBuffer.getHandle(), buffer.getId(), image.getId(), mipLevel, width,
-                              height, xOffset, yOffset, bufferOffset, bufferRowLength, bufferImageHeight);
-            restoreLevelLayout(stack, commandBuffer.getHandle(), image, mipLevel, prevLayout);
+                int prevLayout = image.getLevelLayout(mipLevel);
+                image.transitionLevelLayout(stack, cb, mipLevel, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                copyImageToBuffer(stack, cb, buffer.getId(), image.getId(), mipLevel, width,
+                                  height, xOffset, yOffset, bufferOffset, bufferRowLength, bufferImageHeight);
+                restoreLevelLayout(stack, cb, image, mipLevel, prevLayout);
+                emitTransferToHostBarrier(stack, cb, buffer.getId());
 
-            long fence = DeviceManager.getGraphicsQueue().submitCommands(commandBuffer);
-            vkWaitForFences(DeviceManager.vkDevice, fence, true, VUtil.UINT64_MAX);
-            commandBuffer.reset();
+                renderer.flushCmds();
+            } else {
+                if (renderer != null) {
+                    renderer.drainPendingStandaloneUploads();
+                }
+                int prevLayout = image.getLevelLayout(mipLevel);
+                CommandPool.CommandBuffer commandBuffer = DeviceManager.getGraphicsQueue().beginCommands();
+                image.transitionLevelLayout(stack, commandBuffer.getHandle(), mipLevel, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+
+                copyImageToBuffer(stack, commandBuffer.getHandle(), buffer.getId(), image.getId(), mipLevel, width,
+                                  height, xOffset, yOffset, bufferOffset, bufferRowLength, bufferImageHeight);
+                restoreLevelLayout(stack, commandBuffer.getHandle(), image, mipLevel, prevLayout);
+                emitTransferToHostBarrier(stack, commandBuffer.getHandle(), buffer.getId());
+
+                long fence = DeviceManager.getGraphicsQueue().submitCommands(commandBuffer);
+                vkWaitForFences(DeviceManager.vkDevice, fence, true, VUtil.UINT64_MAX);
+                commandBuffer.reset();
+            }
         }
     }
 

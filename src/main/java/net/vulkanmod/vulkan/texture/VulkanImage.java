@@ -489,15 +489,29 @@ public class VulkanImage {
 
         MemoryManager.freeImage(this.id, this.allocation);
 
-        vkDestroyImageView(Vulkan.getVkDevice(), this.mainImageView, null);
+        if (this.mainImageView != VK_NULL_HANDLE) {
+            vkDestroyImageView(Vulkan.getVkDevice(), this.mainImageView, null);
+            this.mainImageView = VK_NULL_HANDLE;
+        }
 
-        if (this.levelImageViews != null)
-            Arrays.stream(this.levelImageViews).forEach(
-                    imageView -> {
-                        if (imageView != 0L) {
-                            vkDestroyImageView(Vulkan.getVkDevice(), imageView, null);
-                        }
-                    });
+        if (!this.imageViews.isEmpty()) {
+            for (long imageView : this.imageViews.values()) {
+                if (imageView != VK_NULL_HANDLE) {
+                    vkDestroyImageView(Vulkan.getVkDevice(), imageView, null);
+                }
+            }
+            this.imageViews.clear();
+        }
+
+        if (this.levelImageViews != null) {
+            for (int i = 0; i < this.levelImageViews.length; i++) {
+                long imageView = this.levelImageViews[i];
+                if (imageView != VK_NULL_HANDLE) {
+                    vkDestroyImageView(Vulkan.getVkDevice(), imageView, null);
+                    this.levelImageViews[i] = VK_NULL_HANDLE;
+                }
+            }
+        }
 
         IMAGES.remove(this.id);
 
@@ -688,8 +702,8 @@ public class VulkanImage {
                      VK_FORMAT_X8_D24_UNORM_PACK32,
                      VK_FORMAT_R8G8B8A8_UINT, VK_FORMAT_R8G8B8A8_SINT,
                      VK_FORMAT_R32_SFLOAT, VK_FORMAT_B10G11R11_UFLOAT_PACK32 -> 4;
-                case VK_FORMAT_R16_SFLOAT -> 2;
-                case VK_FORMAT_R8_UNORM -> 1;
+                case VK_FORMAT_R16_SFLOAT, VK_FORMAT_D16_UNORM -> 2;
+                case VK_FORMAT_R8_UNORM, VK_FORMAT_R8_SINT -> 1;
                 case VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT -> 8;
 
                 default -> throw new IllegalArgumentException(String.format("Unxepcted format: %s", format));

@@ -78,7 +78,7 @@ public class QuadParticleGroupM {
                     double iy = Mth.lerp(partialTick, acc.voolkan$getYo(), acc.voolkan$getY());
                     double iz = Mth.lerp(partialTick, acc.voolkan$getZo(), acc.voolkan$getZ());
                     if (!cull(worldRenderer, ix, iy, iz)
-                            && ParticleFrustumCuller.isQuadVisible(intersection, camX, camY, camZ, particle, acc, partialTick)) {
+                            && ParticleFrustumCuller.isQuadVisible(intersection, camX, camY, camZ, ix, iy, iz, particle, acc, partialTick)) {
                         voolkan$extractParticle(particle, camera, partialTick);
                     }
                 }
@@ -124,7 +124,7 @@ public class QuadParticleGroupM {
                 double pz = tightFrustum ? Mth.lerp(partialTick, acc.voolkan$getZo(), acc.voolkan$getZ()) : acc.voolkan$getZ();
                 if (!cull(worldRenderer, px, py, pz)
                         && (tightFrustum
-                                ? ParticleFrustumCuller.isQuadVisible(intersection, camX, camY, camZ, particle, acc, partialTick)
+                                ? ParticleFrustumCuller.isQuadVisible(intersection, camX, camY, camZ, px, py, pz, particle, acc, partialTick)
                                 : frustum.pointInFrustum(px, py, pz))) {
                     voolkan$extractParticle(particle, camera, partialTick);
                     extracted++;
@@ -150,7 +150,7 @@ public class QuadParticleGroupM {
             double pz = tightFrustum ? Mth.lerp(partialTick, acc.voolkan$getZo(), acc.voolkan$getZ()) : acc.voolkan$getZ();
             if (!cull(worldRenderer, px, py, pz)
                     && (tightFrustum
-                            ? ParticleFrustumCuller.isQuadVisible(intersection, camX, camY, camZ, particle, acc, partialTick)
+                            ? ParticleFrustumCuller.isQuadVisible(intersection, camX, camY, camZ, px, py, pz, particle, acc, partialTick)
                             : frustum.pointInFrustum(px, py, pz))) {
                 ring[written % remaining] = particle;
                 written++;

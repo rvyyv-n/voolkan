@@ -142,8 +142,11 @@ public class SwapChain extends Framebuffer {
             VkExtent2D extent = getExtent(surfaceProperties.capabilities);
 
             if (extent.width() <= 0 || extent.height() <= 0) {
-                if (this.swapChainId != VK_NULL_HANDLE) {
+                if (this.swapChainImages != null) {
                     this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
+                    this.swapChainImages.clear();
+                }
+                if (this.swapChainId != VK_NULL_HANDLE) {
                     vkDestroySwapchainKHR(device, this.swapChainId, null);
                     this.swapChainId = VK_NULL_HANDLE;
                     DescriptorSets.bumpResourceEpoch();
@@ -224,15 +227,24 @@ public class SwapChain extends Framebuffer {
                 createInfo.pNext(fullScreenExclusiveInfo.address());
             }
 
-            if (this.swapChainId != VK_NULL_HANDLE) {
-                this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
-                vkDestroySwapchainKHR(device, this.swapChainId, null);
-                DescriptorSets.bumpResourceEpoch();
-            }
+            long oldSwapChainId = this.swapChainId;
+            createInfo.oldSwapchain(oldSwapChainId);
 
             LongBuffer pSwapChain = stack.longs(VK_NULL_HANDLE);
 
             int result = vkCreateSwapchainKHR(device, createInfo, null, pSwapChain);
+
+            // Destroy the retired oldSwapchain and its views regardless of creation result per Vulkan spec.
+            if (oldSwapChainId != VK_NULL_HANDLE) {
+                if (this.swapChainImages != null) {
+                    this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
+                    this.swapChainImages.clear();
+                }
+                vkDestroySwapchainKHR(device, oldSwapChainId, null);
+                this.swapChainId = VK_NULL_HANDLE;
+                DescriptorSets.bumpResourceEpoch();
+            }
+
             Vulkan.checkResult(result, "Failed to create swap chain");
 
             this.swapChainId = pSwapChain.get(0);
@@ -358,9 +370,15 @@ public class SwapChain extends Framebuffer {
             this.FBO_map.clear();
         }
 
-        vkDestroySwapchainKHR(device, this.swapChainId, null);
-        this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
-        DescriptorSets.bumpResourceEpoch();
+        if (this.swapChainImages != null) {
+            this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
+            this.swapChainImages.clear();
+        }
+        if (this.swapChainId != VK_NULL_HANDLE) {
+            vkDestroySwapchainKHR(device, this.swapChainId, null);
+            this.swapChainId = VK_NULL_HANDLE;
+            DescriptorSets.bumpResourceEpoch();
+        }
 
         freeDepthResources();
     }
@@ -569,7 +587,8 @@ public class SwapChain extends Framebuffer {
 
     @Override
     public long getDepthImageView() {
-        return this.getDepthAttachment().getImageView();
+        VulkanImage depth = this.getDepthAttachment();
+        return depth != null ? depth.getImageView() : VK_NULL_HANDLE;
     }
 
     public VulkanImage[] getDepthAttachments() {
@@ -601,7 +620,7 @@ public class SwapChain extends Framebuffer {
     }
 
     public int getImagesNum() {
-        return this.swapChainImages.size();
+        return this.swapChainImages != null ? this.swapChainImages.size() : 0;
     }
 
     public static boolean isAdaptiveVsyncSupported() {

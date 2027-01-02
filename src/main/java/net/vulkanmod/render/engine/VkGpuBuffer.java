@@ -44,6 +44,7 @@ public class VkGpuBuffer extends GpuBuffer {
     private long activeSlotOffset;
     private long lastWriteSerial = -1L;
     private int writesThisSerial;
+    private long lastGpuSerial = 0L;
 
     protected VkGpuBuffer(VkDebugLabel debugLabel, @Nullable Supplier<String> supplier, int usage, long size) {
         super(usage, size);
@@ -79,21 +80,23 @@ public class VkGpuBuffer extends GpuBuffer {
         boolean useUnified = !mappable && MacPerfOpts.unifiedGpuBuffers()
                 && MemoryTypes.unifiedDirectWriteActive && MemoryTypes.UNIFIED_MEM != null;
 
-        boolean ringUniform = useUnified
+        MemoryType ringMemoryType = useUnified ? MemoryTypes.UNIFIED_MEM : MemoryTypes.BAR_MEM;
+        boolean ringUniform = !mappable && MacPerfOpts.unifiedGpuBuffers()
+                && ringMemoryType != null
                 && (usage & GpuBuffer.USAGE_UNIFORM) != 0
                 && (usage & (GpuBuffer.USAGE_COPY_SRC | GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_INDEX | GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER)) == 0
                 && size <= MAX_RINGED_UNIFORM_SIZE
                 && Renderer.getInstance() != null;
 
         if (ringUniform) {
-            // Allocate (framesNum + 2) per-frame regions, advanced monotonically per submission serial,
-            // so even sparsely updated UBOs and inter-frame writes never overwrite a slot still read
-            // by any in-flight GPU frame and never require a separate transferCb vkQueueSubmit + semaphore.
-            this.ringFrames = Renderer.getFramesNum() + 2;
+            // Allocate (max(framesNum, MAX_FRAME_QUEUE) + 2) per-frame regions, advanced monotonically
+            // per submission serial, so live frameQueueSize growth, sparsely updated UBOs, and
+            // inter-frame writes never wrap onto a slot still read by an in-flight GPU frame.
+            this.ringFrames = Math.max(Renderer.getFramesNum(), Renderer.MAX_FRAME_QUEUE) + 2;
             this.ringSlotsPerFrame = INITIAL_RING_SLOTS_PER_FRAME;
             this.ringAlignedStride = UniformBuffer.getAlignedSize((int) size);
             long totalSize = (long) this.ringFrames * this.ringSlotsPerFrame * this.ringAlignedStride;
-            this.buffer = new Buffer(labelStr, vkUsage, MemoryTypes.UNIFIED_MEM);
+            this.buffer = new Buffer(labelStr, vkUsage, ringMemoryType);
             this.buffer.createBuffer(totalSize);
             this.unifiedUniformRing = true;
             this.ringFrameCursor = 0;
@@ -187,7 +190,7 @@ public class VkGpuBuffer extends GpuBuffer {
         Buffer oldBuffer = this.buffer;
         String labelStr = this.label != null ? this.label.get() : oldBuffer.name;
         long totalSize = (long) newRingFrames * newSlotsPerFrame * this.ringAlignedStride;
-        Buffer newBuffer = new Buffer(labelStr, this.vkUsageFlags, MemoryTypes.UNIFIED_MEM);
+        Buffer newBuffer = new Buffer(labelStr, this.vkUsageFlags, oldBuffer.type);
         newBuffer.createBuffer(totalSize);
         if (copyPrev) {
             MemoryTypes.copyMappableBuffer(oldBuffer, prevOffset, newBuffer, 0L, this.size());
@@ -197,6 +200,33 @@ public class VkGpuBuffer extends GpuBuffer {
         this.ringFrames = newRingFrames;
         this.ringSlotsPerFrame = newSlotsPerFrame;
         this.activeSlotOffset = 0L;
+    }
+
+    /** Records the submission serial that will access this buffer on the GPU. */
+    void markGpuAccess() {
+        Renderer renderer = Renderer.getInstance();
+        if (renderer != null) {
+            long serial = renderer.nextSubmitSerial();
+            if (serial > this.lastGpuSerial) {
+                this.lastGpuSerial = serial;
+            }
+        }
+    }
+
+    /**
+     * Writes directly into a non-ringed persistently mapped buffer when no in-flight or pending GPU
+     * submission is accessing it, avoiding staging copies and transfer command buffers.
+     */
+    boolean tryDirectMappableWrite(long dstOffset, ByteBuffer src) {
+        if (this.unifiedUniformRing || !MacPerfOpts.unifiedGpuBuffers() || !this.buffer.type.mappable()) {
+            return false;
+        }
+        Renderer renderer = Renderer.getInstance();
+        if (renderer != null && !renderer.isSubmissionComplete(this.lastGpuSerial)) {
+            return false;
+        }
+        this.buffer.type.copyToBuffer(this.buffer, src, src.remaining(), 0L, dstOffset);
+        return true;
     }
 
     @Override

@@ -124,6 +124,10 @@ public class WorldRenderer {
     IndirectBuffer[] indirectBuffers;
 
     private long terrainSampler;
+    private int terrainSamplerMaxLod = -1;
+    private boolean terrainSamplerHwNearest;
+    private boolean terrainSamplerAniso;
+    private int terrainSamplerMaxAniso;
 
     private final List<Runnable> onAllChangedCallbacks = new ObjectArrayList<>();
 
@@ -388,14 +392,30 @@ public class WorldRenderer {
         TextureManager textureManager = Minecraft.getInstance().getTextureManager();
         AbstractTexture atlasTexture = textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS);
         var texView = atlasTexture.getTextureView();
-        boolean useAnisotropy = this.minecraft.options.textureFiltering().get() == TextureFilteringMethod.ANISOTROPIC;
+        TextureFilteringMethod filteringMethod = this.minecraft.options.textureFiltering().get();
+        boolean useAnisotropy = filteringMethod == TextureFilteringMethod.ANISOTROPIC;
         int maxAnisotropy = this.minecraft.options.maxAnisotropyValue();
-        var texture = (VkGpuTexture)texView.texture();
+        var texture = (VkGpuTexture) texView.texture();
+        int maxLod = Math.max(0, texture.getVulkanImage().mipLevels - 1);
+        boolean hwNearest = filteringMethod == TextureFilteringMethod.NONE
+                && this.minecraft.options.mipmapLevels().get() == 0
+                && maxLod == 0;
 
-        if (this.terrainSampler == 0L) {
-            this.terrainSampler = SamplerManager.getSampler(true, true, texture.getVulkanImage().mipLevels - 1, useAnisotropy, maxAnisotropy);
+        if (this.terrainSampler == 0L
+                || this.terrainSamplerMaxLod != maxLod
+                || this.terrainSamplerHwNearest != hwNearest
+                || this.terrainSamplerAniso != useAnisotropy
+                || (useAnisotropy && this.terrainSamplerMaxAniso != maxAnisotropy)) {
+            this.terrainSampler = hwNearest
+                    ? SamplerManager.getSampler(true, false, 0, false, 0)
+                    : SamplerManager.getSampler(true, true, maxLod, useAnisotropy, maxAnisotropy);
+            this.terrainSamplerMaxLod = maxLod;
+            this.terrainSamplerHwNearest = hwNearest;
+            this.terrainSamplerAniso = useAnisotropy;
+            this.terrainSamplerMaxAniso = maxAnisotropy;
         }
 
+        VRenderSystem.terrainFilterMode = filteringMethod == TextureFilteringMethod.RGSS ? 1 : (hwNearest ? 2 : 0);
         texture.getVulkanImage().setSampler(this.terrainSampler);
 
         VRenderSystem.setShaderTexture(0, texView);

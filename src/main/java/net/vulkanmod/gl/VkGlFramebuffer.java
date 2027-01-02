@@ -38,6 +38,10 @@ public class VkGlFramebuffer {
         boundFramebuffer = null;
     }
 
+    public static void restoreBoundFramebuffer(VkGlFramebuffer glFramebuffer) {
+        boundFramebuffer = glFramebuffer;
+    }
+
     public static void beginRendering(VkGlFramebuffer glFramebuffer) {
         boolean begunRendering = glFramebuffer.beginRendering();
 
@@ -239,20 +243,21 @@ public class VkGlFramebuffer {
 
         VkGlFramebuffer glFramebuffer = map.remove(id);
 
-        if (glFramebuffer == null)
-            throw new NullPointerException("bound framebuffer is null");
+        if (glFramebuffer == null) {
+            return;
+        }
 
         if (readFramebuffer == glFramebuffer) {
             readFramebuffer = null;
         }
 
-        if (MacPerfOpts.tbdrPassOpts()
-                && glFramebuffer.framebuffer != null
+        if (glFramebuffer.framebuffer != null
                 && Renderer.getInstance().getBoundFramebuffer() == glFramebuffer.framebuffer) {
             Renderer.getInstance().endRenderPass();
         }
 
-        glFramebuffer.cleanUp(true);
+        // Wrapper FBOs do not own their attached color/depth VulkanImages (owned by VkGlTexture/VkGlRenderbuffer).
+        glFramebuffer.cleanUp(false);
         if (boundFramebuffer == glFramebuffer) {
             boundFramebuffer = null;
         }

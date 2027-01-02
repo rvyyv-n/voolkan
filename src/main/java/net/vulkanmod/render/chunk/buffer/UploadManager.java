@@ -44,6 +44,10 @@ public class UploadManager {
 
     public void recordUpload(Buffer buffer, long dstOffset, long bufferSize, ByteBuffer src) {
         StagingBuffer stagingBuffer = Vulkan.getStagingBuffer();
+        if (bufferSize > stagingBuffer.getBufferSize()) {
+            stagingBuffer = new StagingBuffer(bufferSize);
+            stagingBuffer.scheduleFree();
+        }
         stagingBuffer.copyBuffer((int) bufferSize, src);
 
         beginCommands();

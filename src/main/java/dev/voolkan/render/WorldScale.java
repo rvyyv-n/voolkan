@@ -10,7 +10,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
-import dev.voolkan.compat.MacPerfOpts;
+import dev.voolkan.compat.TileGpuOpts;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -208,7 +208,7 @@ public final class WorldScale {
             VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
             renderer.endRenderPass(commandBuffer);
 
-            if (MacPerfOpts.tbdrPassOpts()) {
+            if (TileGpuOpts.isEnabled()) {
                 // Defer opening clearPass until the first world clear/draw so LightTexture's tick
                 // pass does not break the world pass and LevelRenderer's sky clear folds into LOAD_OP_CLEAR.
                 this.active = true;
@@ -287,7 +287,7 @@ public final class WorldScale {
             return;
         }
 
-        if (MacPerfOpts.tbdrPassOpts() && !this.passStartedThisFrame) {
+        if (TileGpuOpts.isEnabled() && !this.passStartedThisFrame) {
             // Nothing cleared or drew into the scaled world target this frame; skip upscaling stale contents.
             restoreState();
             return;

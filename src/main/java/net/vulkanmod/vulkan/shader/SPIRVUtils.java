@@ -7,9 +7,7 @@ package net.vulkanmod.vulkan.shader;
  */
 
 import dev.voolkan.cache.ShaderBinaryCache;
-import dev.voolkan.compat.MacPerfOpts;
 import net.vulkanmod.Initializer;
-import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.system.NativeResource;
 import org.lwjgl.util.shaderc.ShadercIncludeResolveI;
@@ -42,8 +40,8 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
 public class SPIRVUtils {
     private static final boolean DEBUG = Boolean.getBoolean("voolkan.shaderDebug");
     private static final boolean OPTIMIZATIONS = !Boolean.getBoolean("voolkan.disableShaderOptimizations");
-    /** Distinguishes macOS Vulkan 1.2 SPIR-V cache entries from pre-fix binaries without affecting Windows keys. */
-    private static final int MAC_SHADER_ENV_CACHE_TAG = 0x40000000;
+    /** Distinguishes valid Vulkan 1.2 SPIR-V cache entries from pre-fix binaries compiled with the invalid target_env enum. */
+    private static final int SHADER_ENV_CACHE_TAG = 0x40000000;
 
     private static long compiler;
     private static long options;
@@ -81,11 +79,7 @@ public class SPIRVUtils {
         if (DEBUG)
             shaderc_compile_options_set_generate_debug_info(options);
 
-        if (MacPerfOpts.shaderOptsMac()) {
-            shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
-        } else {
-            shaderc_compile_options_set_target_env(options, shaderc_env_version_vulkan_1_2, VK12.VK_API_VERSION_1_2);
-        }
+        shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
         shaderc_compile_options_set_include_callbacks(options, SHADER_INCLUDER, SHADER_RELEASER, pUserData);
 
         addIncludePath("/assets/vulkanmod/shaders/include/");
@@ -172,9 +166,7 @@ public class SPIRVUtils {
         if (includeDigest == null) {
             return null;
         }
-        int targetEnvVersion = MacPerfOpts.shaderOptsMac()
-                ? (VK12.VK_API_VERSION_1_2 | MAC_SHADER_ENV_CACHE_TAG)
-                : VK12.VK_API_VERSION_1_2;
+        int targetEnvVersion = VK12.VK_API_VERSION_1_2 | SHADER_ENV_CACHE_TAG;
         return ShaderBinaryCache.computeKey(
                 ShaderBinaryCache.getModVersion(),
                 targetEnvVersion,
@@ -242,26 +234,42 @@ public class SPIRVUtils {
 
     private static class ShaderIncluder implements ShadercIncludeResolveI {
 
-        private static final int MAX_PATH_LENGTH = 4096; //Maximum Linux/Unix Path Length
-
         @Override
         public long invoke(long user_data, long requested_source, int type, long requesting_source, long include_depth) {
             var requesting = memASCII(requesting_source);
             var requested = memASCII(requested_source);
 
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                Path path;
-
+            try {
                 for (String includePath : includePaths) {
-                    path = Paths.get(new URI(String.format("%s%s", includePath, requested)));
+                    Path path = Paths.get(new URI(String.format("%s%s", includePath, requested)));
 
                     if (Files.exists(path)) {
                         byte[] bytes = Files.readAllBytes(path);
-
-                        return ShadercIncludeResult.malloc(stack)
-                                                   .source_name(stack.ASCII(requested))
-                                                   .content(stack.bytes(bytes))
-                                                   .user_data(user_data).address();
+                        ByteBuffer sourceNameBuf = null;
+                        ByteBuffer contentBuf = null;
+                        ShadercIncludeResult result = null;
+                        try {
+                            // Heap-allocate for shaderc; freed in ShaderReleaser once shaderc finishes with the include.
+                            sourceNameBuf = MemoryUtil.memUTF8(requested, false);
+                            contentBuf = MemoryUtil.memAlloc(bytes.length);
+                            contentBuf.put(bytes).flip();
+                            result = ShadercIncludeResult.calloc();
+                            result.source_name(sourceNameBuf)
+                                  .content(contentBuf)
+                                  .user_data(user_data);
+                            return result.address();
+                        } catch (Throwable t) {
+                            if (result != null) {
+                                result.free();
+                            }
+                            if (contentBuf != null) {
+                                MemoryUtil.memFree(contentBuf);
+                            }
+                            if (sourceNameBuf != null) {
+                                MemoryUtil.memFree(sourceNameBuf);
+                            }
+                            throw t;
+                        }
                     }
                 }
             } catch (IOException | URISyntaxException e) {
@@ -272,13 +280,22 @@ public class SPIRVUtils {
         }
     }
 
-    //TODO: Don't actually need the Releaser at all, (MemoryStack frees this for us)
-    //But ShaderC won't let us create the Includer without a corresponding Releaser, (so we need it anyway)
     private static class ShaderReleaser implements ShadercIncludeResultReleaseI {
 
         @Override
         public void invoke(long user_data, long include_result) {
-            //TODO:Maybe dump Shader Compiled Binaries here to a .Misc Diretcory to allow easy caching.recompilation...
+            if (include_result == NULL) {
+                return;
+            }
+            long sourceNamePtr = MemoryUtil.memGetAddress(include_result + ShadercIncludeResult.SOURCE_NAME);
+            long contentPtr = MemoryUtil.memGetAddress(include_result + ShadercIncludeResult.CONTENT);
+            if (sourceNamePtr != NULL) {
+                MemoryUtil.nmemFree(sourceNamePtr);
+            }
+            if (contentPtr != NULL) {
+                MemoryUtil.nmemFree(contentPtr);
+            }
+            MemoryUtil.nmemFree(include_result);
         }
     }
 

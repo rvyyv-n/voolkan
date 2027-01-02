@@ -99,12 +99,20 @@ layout (location = 4) in flat float fadeFactor;
 layout (location = 0) out vec4 fragColor;
 
 void main() {
-    vec2 texSize = vec2(TextureSize);
+    vec4 texSample;
+    if (UseRgss == 2) {
+        texSample = texture(Sampler0, texCoord0);
+    } else {
+        vec2 texSize = vec2(TextureSize);
 #ifdef VOOLKAN_RGSS
-    vec4 color = (UseRgss == 1 ? sampleRGSS(Sampler0, texCoord0, TexelSize, texSize) : sampleNearest(Sampler0, texCoord0, TexelSize, texSize)) * vertexColor;
+        texSample = UseRgss == 1
+            ? sampleRGSS(Sampler0, texCoord0, TexelSize, texSize)
+            : sampleNearest(Sampler0, texCoord0, TexelSize, texSize);
 #else
-    vec4 color = sampleNearest(Sampler0, texCoord0, TexelSize, texSize) * vertexColor;
+        texSample = sampleNearest(Sampler0, texCoord0, TexelSize, texSize);
 #endif
+    }
+    vec4 color = texSample * vertexColor;
     if (fadeFactor < 1.0) {
         color = mix(FogColor * vec4(1.0, 1.0, 1.0, color.a), color, fadeFactor);
     }

@@ -479,7 +479,7 @@ public final class PipelineWarmup {
         }
 
         Minecraft mc = Minecraft.getInstance();
-        if (MacPerfOpts.isPlatformEligible() && mc != null && mc.options != null
+        if (mc != null && mc.options != null
                 && mc.options.textureFiltering().get() == TextureFilteringMethod.RGSS) {
             GraphicsPipeline terrainRgss = PipelineManager.getTerrainRgssShader();
             if (terrainRgss != null) {

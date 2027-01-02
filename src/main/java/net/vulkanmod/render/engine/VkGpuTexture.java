@@ -28,6 +28,7 @@ public class VkGpuTexture extends GlTexture {
     protected final int id;
     private final Int2ReferenceMap<VkFbo> fboCache = new Int2ReferenceOpenHashMap<>();
     protected boolean closed;
+    @Nullable private GlTexture sourceGlTexture;
 
     VkTextureView fboView;
     boolean needsClear = false;
@@ -44,7 +45,46 @@ public class VkGpuTexture extends GlTexture {
     public void close() {
         if (!this.closed) {
             this.closed = true;
+            for (VkFbo fbo : this.fboCache.values()) {
+                fbo.close();
+            }
+            this.fboCache.clear();
+            if (this.fboView != null) {
+                this.fboView.close();
+                this.fboView = null;
+            }
+            glToVkMap.remove(this);
+            if (this.sourceGlTexture != null) {
+                glToVkMap.remove(this.sourceGlTexture);
+                this.sourceGlTexture = null;
+            }
             GlStateManager._deleteTexture(this.id);
+        }
+    }
+
+    public static void evictGlTexture(int id) {
+        if (glToVkMap.isEmpty()) {
+            return;
+        }
+        var it = glToVkMap.reference2ReferenceEntrySet().fastIterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            VkGpuTexture vkTex = entry.getValue();
+            if (vkTex.id == id) {
+                it.remove();
+                vkTex.sourceGlTexture = null;
+                if (!vkTex.closed) {
+                    vkTex.closed = true;
+                    for (VkFbo fbo : vkTex.fboCache.values()) {
+                        fbo.close();
+                    }
+                    vkTex.fboCache.clear();
+                    if (vkTex.fboView != null) {
+                        vkTex.fboView.close();
+                        vkTex.fboView = null;
+                    }
+                }
+            }
         }
     }
 
@@ -95,7 +135,7 @@ public class VkGpuTexture extends GlTexture {
                                                        glTexture.getWidth(0), glTexture.getHeight(0),
                                                        1, glTexture.getMipLevels(),
                                                        glTexture.glId(), vglTexture);
-
+            gpuTexture.sourceGlTexture = glTexture;
             return gpuTexture;
         });
     }
