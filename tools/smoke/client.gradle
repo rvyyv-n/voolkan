@@ -1,0 +1,29 @@
+// Only this runClient gets the test mod. Keep both jars and the developer run clean.
+allprojects {
+    plugins.withId('fabric-loom') {
+        def client = file(System.getenv('VOOLKAN_RUN'))
+        def probe = new File(client.parentFile, 'probe')
+        loom.runs.named('client') {
+            runDir project.relativePath(client)
+            vmArg '-Dvoolkan.noStartupDialog=true'
+            vmArg "-Dvoolkan.validation=${System.getenv('VOOLKAN_VALIDATE')}"
+        }
+        def compileProbe = tasks.register('compileProbe', JavaCompile) {
+            source fileTree('tools/smoke') { include '*.java' }
+            classpath = sourceSets.main.compileClasspath + sourceSets.main.output
+            destinationDirectory = probe
+            options.compilerArgs.add('-proc:none')
+            doLast {
+                project.copy {
+                    from 'tools/smoke'
+                    include '*.json'
+                    into probe
+                }
+            }
+        }
+        tasks.named('runClient') {
+            dependsOn compileProbe
+            classpath probe
+        }
+    }
+}

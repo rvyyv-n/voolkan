@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "voolkan_smoke",
+  "version": "1.0.0",
+  "environment": "client",
+  "mixins": ["smoke.mixins.json"]
+}
