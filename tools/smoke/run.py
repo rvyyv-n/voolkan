@@ -13,6 +13,7 @@ import time
 
 from evidence import read_run, summarize, validation_errors
 from gpu import GPU
+from report import report
 
 ROOT = Path.cwd()
 STACK = ROOT / "tools/bin/wayland/usr"
@@ -202,9 +203,14 @@ def main():
     data["validationErrors"] = validation_errors(log) if args.validation else None
     if args.world:
         summarize(data)
+        report(out, data)
     (out / "result.json").write_text(json.dumps(data, indent=2))
     if args.world:
-        print("Measured intervals:", data["stats"]["whole"], flush=True)
+        print("Gameplay report:", out / "report.html")
+        if args.display == "wayland":
+            print("Measured intervals:", data["stats"]["whole"])
+    if data["validationErrors"]:
+        print("Validation errors:", *data["validationErrors"])
 
 
 if __name__ == "__main__":

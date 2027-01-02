@@ -4,7 +4,7 @@ from math import ceil
 import re
 from statistics import mean
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageChops, ImageStat
 
 
 def capture(path, size):
@@ -13,6 +13,8 @@ def capture(path, size):
     with Image.open(path) as image:
         if image.size != size:
             raise ValueError(f"Wrong capture size {image.size}: {path}")
+        if "A" in image.getbands() and image.getchannel("A").getextrema()[1] == 0:
+            raise ValueError(f"Transparent capture: {path}")
         rgb = image.convert("RGB")
     # Ignore overlays and the hand. A HUD over a uniform scene isn't evidence.
     w, h = size
@@ -22,20 +24,25 @@ def capture(path, size):
     return rgb
 
 
-def read_run(out, args, width, height):
-    data = json.loads((out / "evidence.json").read_text())
+def check_profile(data, width, height, validation):
     expected = dict(width=width, height=height, focused=True, chunks=16, scale=100,
-                    hud=True, vsync=False, fpsLimit=260, validation=args.validation)
+                    hud=True, vsync=False, fpsLimit=260, validation=validation)
     for k, value in expected.items():
         if data[k] != value:
             raise ValueError(f"Unexpected {k}: {data[k]} (expected {value})")
+    if (width, height) not in ((1920, 1080), (1280, 720)):
+        raise ValueError("Unsupported resolution")
     if not data["gpu"] or data["path"] not in ("Dynamic", "Legacy"):
         raise ValueError("Missing Vulkan device or path")
-    if not args.world:
-        capture(out / "menu.png", (width, height))
+
+
+def read_run(out, args, width, height):
+    data = json.loads((out / "evidence.json").read_text())
+    check_profile(data, width, height, args.validation)
     if args.world:
-        validate_gameplay(data)
         validate_scenes(out, (width, height))
+    else:
+        capture(out / "menu.png", (width, height))
     return data
 
 
@@ -47,11 +54,21 @@ def validate_gameplay(data):
             or data["steps"] != 340 or data["before"] != "air" or data["after"] != "gold_block"
             or data["serverArrival"] != [13.5, 140, 545.5]):
         raise ValueError("Wrong conditions, route or block state")
+    if not (data["launchMs"] <= data["jvmMs"] <= data["worldLoadMs"] <= data["readyMs"]
+            and data["warmupMs"] >= 8000):
+        raise ValueError("Missing startup or warmup evidence")
+    previous_end = 0
     for name in SEGMENTS:
         segment = data[name]
+        length = sum(segment["framesNs"])
+        if segment["startNs"] <= previous_end or length < {"stationary": 8, "flight": 15, "block": 4}[name] * 1e9:
+            raise ValueError(f"Overlapping or truncated interval: {name}")
+        previous_end = segment["startNs"] + length
         rows = segment["samples"]
-        if len(rows) < 2 or rows[0]["ms"] != 0 or rows[-1]["ms"] != sum(segment["framesNs"]) / 1e6:
+        if len(rows) < 2 or rows[0]["ms"] != 0 or rows[-1]["ms"] != length / 1e6:
             raise ValueError(f"Missing timing evidence for {name}")
+        if name == "flight" and not any(1.5 < row["xyz"][2] < 545.5 and -90 < row["yaw"] < 0 for row in rows):
+            raise ValueError("Missing intermediate flight and camera samples")
         for i in (0, -1):
             row = rows[i]
             at_start = name == "stationary" or (name == "flight" and i == 0)
@@ -76,7 +93,6 @@ def metrics(frames):
 
 
 def validate_scenes(out, size):
-    from PIL import ImageChops
     still, arrival, placed = (capture(out / f"{name}.png", size) for name in SEGMENTS)
     w, h = size
     terrain = (w // 10, h * 3 // 5, w * 3 // 5, h * 4 // 5)
@@ -105,8 +121,9 @@ GPU_KEYS = ("gpuPct", "coreMHz", "memoryMHz", "tempC", "powerW", "vramMB")
 
 
 def summarize(data):
+    check_profile(data, data["width"], data["height"], data["validation"])
     validate_gameplay(data)
-    whole, measured = [], []
+    whole = []
     stats = {}
     unavailable = set()
     for name in SEGMENTS:
@@ -118,7 +135,6 @@ def summarize(data):
         end = start + sum(raw)
         rows = segment["samples"]
         gpu = [s for s in data["gpuSamples"] if start <= s["ns"] <= end]
-        measured.extend(gpu)
         for key in GPU_KEYS:
             if not gpu or any(s[key] is None for s in gpu):
                 unavailable.add(key)
@@ -127,8 +143,10 @@ def summarize(data):
         for key in ("gcMs", "gcCount", "hits", "misses"):
             stats[name][key] = rows[-1][key] - rows[0][key]
         stats[name]["cpuPct"] = (rows[-1]["cpuNs"] - rows[0]["cpuNs"]) * 100 / sum(raw)
-        stats[name]["vramMB"] = max((s["vramMB"] for s in gpu if s["vramMB"] is not None), default=None)
+        stats[name]["vramMB"] = (max(s["vramMB"] for s in gpu)
+                                  if gpu and all(s["vramMB"] is not None for s in gpu) else None)
     stats["whole"] = metrics(whole)
-    stats["whole"]["vramMB"] = max((s["vramMB"] for s in measured if s["vramMB"] is not None), default=None)
+    stats["whole"]["vramMB"] = (None if "vramMB" in unavailable
+                                 else max(stats[name]["vramMB"] for name in SEGMENTS))
     data["unavailable"] = sorted(unavailable)
     data["stats"] = stats

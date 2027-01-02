@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>voolkan · Gameplay</title>
+<style>
+* {box-sizing:border-box}
+:root {color-scheme:light dark;--accent:light-dark(#00695d,#6be6c9);--line:light-dark(#d5dcdc,#364245);
+ --muted:light-dark(#516166,#aabac0);--soft:light-dark(#f4f7f7,#162024)}
+body {margin:0 auto;padding:24px;max-width:1160px;font:15px/1.55 system-ui,sans-serif;
+ background:light-dark(#fff,#0d1519);color:light-dark(#142628,#edf4f5);font-variant-numeric:tabular-nums}
+h1 {margin:8px 0 0;letter-spacing:-.04em;font-size:clamp(26px,4vw,38px)}
+h2 {font-size:19px;margin:22px 0 8px}
+p,figcaption,summary {color:var(--muted);margin:6px 0 12px;overflow-wrap:anywhere}
+label,summary,select {cursor:pointer}
+select {color:inherit;background:var(--soft);font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px}
+strong,thead,output {color:var(--accent)}
+section {overflow:auto}
+table {border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}
+th,td {border-bottom:1px solid var(--line);text-align:right;padding:9px 7px}
+th:first-child,td:first-child {text-align:left;padding-left:2px;font-weight:600}
+tbody tr:hover, figure,canvas {background:var(--soft)}
+.flag {color:light-dark(#934100,#ffbe76);font-weight:700}
+nav {display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:20px 0 10px}
+figure {margin:16px 0;border:1px solid var(--line);border-radius:9px;overflow:auto}
+figcaption {padding:8px 12px;margin:0}
+img {display:block;width:100%;cursor:zoom-in}
+img.zoom {width:auto;cursor:zoom-out}
+canvas {width:100%;height:220px;display:block;cursor:crosshair}
+output {display:block;min-height:1.6em;font:14px/1.6 monospace}
+details {margin-top:16px;border-top:1px solid var(--line);padding:10px 0}
+@media(max-width:520px){body{padding:12px}table{font-size:13px}}
+</style>
+<body>
+<strong>voolkan &nbsp; / &nbsp; Minecraft 1.21.11</strong>
+<h1 id="title"></h1>
+<p id="device"></p>
+<p id="status"></p>
+<section id="summary"></section>
+<p id="note"></p>
+<nav>
+<label>Scene <select id="scene"><option value="stationary">Stationary</option><option value="flight">Flight</option><option value="block">Block placement</option></select></label>
+<label>View <select id="view"></select></label>
+</nav>
+<div id="timeline">
+<canvas aria-label="Time series in seconds"></canvas>
+<output></output>
+</div>
+<p id="description"></p>
+<figure><figcaption></figcaption><img alt="Gameplay capture"></figure>
+<details><summary>Measurement notes and provenance</summary><p id="notes"></p><section id="runs"></section></details>
+<script>
+const data = /*DATA*/;
+const $ = s => document.querySelector(s);
+const cmp = data.comparison, r = data.run || cmp.runs[0];
+const scene = $("#scene"), view = $("#view"), canvas = $("canvas"), photo = $("img");
+const device = [r.gpu, r.width+"×"+r.height, r.path, r.display].join(" · ");
+const actions = {stationary:"Hover at noon",flight:"Fly 544 blocks south and turn 90° toward the stone",
+                 block:"Place gold against the stone",whole:"All intervals"};
+const fmt = x => x == null ? "Unavailable" : typeof x === "number" ? x.toLocaleString("en-US",{maximumFractionDigits:2}) : x;
+function table(target, headers, rows) {
+    const t = document.createElement("table");
+    const head = t.createTHead().insertRow(), body = t.createTBody();
+    for (const text of headers) {const th=document.createElement("th"); th.textContent=text; head.append(th)}
+    for (const values of rows) {
+        const row = body.insertRow();
+        for (const value of values) {
+            const cell = row.insertCell();
+            cell.textContent = fmt(value);
+            if (String(value).startsWith("Review")) cell.className="flag";
+        }
+    }
+    $(target).append(t);
+}
+const counters = {frames:"Frame time (ms)",cpuPct:"Process CPU (%)",rssMiB:"Resident RAM (MiB)",
+    heapMiB:"Heap used (MiB)",gcCount:"Collections",gcMs:"GC time (ms)",chunks:"Loaded chunks",
+    hits:"Shader cache hits",misses:"Shader cache misses",trackedMiB:"Tracked allocations (MiB)",
+    gpuPct:"GPU utilization (%)",coreMHz:"Graphics clock (MHz)",memoryMHz:"Memory clock (MHz)",
+    powerW:"Power (W)",tempC:"GPU temperature (°C)",vramMB:"Device VRAM (MB)"};
+const views = ["Reference 1","Stable mask","Candidate 1","Candidate 2","Candidate 3","Difference 1","Difference 2","Difference 3"];
+for (const [key,label] of Object.entries(cmp ? views : counters)) view.add(new Option(label,key));
+$("#device").textContent = device+" · "+r.cpu+" · Java "+r.java+" · 16 chunks · 100% scale";
+$("#title").textContent = cmp ? "Matched runs" : r.display === "wayland" ? "Gameplay measurements" : "Xvfb correctness only";
+const errors = cmp ? cmp.newErrors : r.validationErrors;
+$("#status").textContent = errors == null ? "Vulkan validation was not measured." :
+    (cmp ? "New validation errors · " : "Validation errors · ") + (errors.join(", ") || "None detected");
+if (cmp) {
+    $("#timeline").hidden=true;
+    const rows=[];
+    for (const [name,stats] of Object.entries(cmp.changes)) {
+        for (const [key,s] of Object.entries(stats)) {
+            const unit = key === "vramMB" ? " MB" : "%";
+            const label = {fps:"FPS",low1:"1% low",p99:"p99 ms",vramMB:"VRAM MB"}[key];
+            const verdict = s.unavailable ? "Unavailable" : s.flag ? (s.withinSpread ? "Review · within spread" : "Review") : "—";
+            rows.push([name,label,s.reference,s.candidate,
+                s.unavailable ? "—" : fmt(s.delta)+unit, s.unavailable ? "—" : fmt(s.spread)+unit,verdict]);
+        }
+    }
+    table("#summary",["Interval","Metric","Reference","Candidate","Change","Spread","Signal"],rows);
+    $("#note").textContent = (r.build === cmp.runs[3].build ? "Same build repeatability check. " : "")+
+        "Medians of three. Spread is the larger within-group range, relative to the reference median except for VRAM. Signals are provisional.";
+} else {
+    table("#summary",["Interval","Seconds","Frames","FPS","1% low","0.1% low","p95 ms","p99 ms",">33⅓ ms",">50 ms","VRAM MB"],
+        Object.entries(r.stats).map(([name,x])=>[name,x.seconds,x.frames,x.fps,x.low1,x.low01,x.p95,x.p99,x.over33,x.over50,x.vramMB]));
+    $("#note").textContent = "Excluded from timing · Gradle "+fmt((r.jvmMs-r.launchMs)/1000)+" s · client startup "+
+        fmt((r.worldLoadMs-r.jvmMs)/1000)+" s · world load "+fmt((r.readyMs-r.worldLoadMs)/1000)+" s · warmup "+
+        fmt(r.warmupMs/1000)+" s ("+r.pipelines+" pipeline tasks) · captures and settling";
+}
+let points=[], duration=0;
+function draw() {
+    const key=view.value, segment=r[scene.value], stats=r.stats[scene.value];
+    duration=stats.seconds;
+    if (key==="frames") {
+        let t=0;
+        points=segment.framesNs.map(ns=>[t+=ns/1e9,ns/1e6]);
+    } else if (key==="cpuPct") {
+        points=segment.samples.slice(1).map((x,i)=>{
+            const prev=segment.samples[i];
+            return [x.ms/1000,(x.cpuNs-prev.cpuNs)/1e4/(x.ms-prev.ms)];
+        });
+    } else if (r.gpuSamples.some(x=>key in x)) {
+        points=r.gpuSamples.map(x=>[(x.ns-segment.startNs)/1e9,x[key]]).filter(([t])=>t>=0 && t<=duration);
+    } else {
+        points=segment.samples.map(x=>[x.ms/1000,x[key]]);
+    }
+    points=points.filter(([,y])=>Number.isFinite(y));
+    const w=canvas.clientWidth, h=canvas.clientHeight, scale=devicePixelRatio||1;
+    canvas.width=w*scale; canvas.height=h*scale;
+    const ctx=canvas.getContext("2d"), style=getComputedStyle(document.body);
+    ctx.scale(scale,scale);
+    const peak=points.reduce((max,[,y])=>Math.max(max,y),0);
+    const top=peak || 1;
+    ctx.font="12px system-ui";
+    for(let i=0;i<=4;i++) {
+        const y=16+(h-46)*i/4;
+        ctx.fillStyle=style.color; ctx.fillText(fmt(top*(1-i/4)),6,y+4);
+        ctx.globalAlpha=.15; ctx.fillRect(65,y,w-85,1); ctx.globalAlpha=1;
+        ctx.textAlign="center";
+        ctx.fillText(fmt(duration*i/4)+"s",65+(w-90)*i/4,h-9);
+        ctx.textAlign="left";
+    }
+    ctx.strokeStyle=getComputedStyle($("strong")).color;
+    ctx.lineWidth=1.25; ctx.beginPath();
+    for(const [t,y] of points) ctx.lineTo(65+(w-90)*t/duration,16+(h-46)*(1-y/top));
+    ctx.stroke();
+    $("output").textContent=points.length ? "Peak "+fmt(peak)+" · move across the plot for a sample" : "Counter unavailable";
+}
+canvas.onpointermove = e=>{
+    if (!points.length) return;
+    const t=(e.offsetX-65)/(canvas.clientWidth-90)*duration;
+    const [at,y]=points.reduce((a,b)=>Math.abs(a[0]-t)<Math.abs(b[0]-t)?a:b);
+    $("output").textContent=at.toFixed(3)+" s · "+counters[view.value]+" "+fmt(y);
+};
+function update() {
+    const name=scene.value;
+    let caption=actions[name]+" · "+device;
+    if (cmp) {
+        const m=cmp.visual[name];
+        const prefix=m.flag?"Review visual changes. ":"";
+        $("#description").textContent=prefix+"Stable area "+fmt(m.stablePct)+"% · Changed pixels by candidate "+
+            m.changedPct.map(x=>fmt(x)+"%").join(" / ")+" · Differences amplified 4×";
+        caption=views[view.value]+" · "+caption;
+        photo.src=data.images[name][view.value];
+    } else {
+        const x=r.stats[name];
+        $("#description").textContent="Mean CPU "+fmt(x.cpuPct)+"% (100% per core) · GC "+x.gcCount+" collections in "+
+            x.gcMs+" ms · Shader cache "+x.hits+" hits, "+x.misses+" misses · Missing counters "+(r.unavailable.join(", ")||"none");
+        photo.src=data.images[name];
+        draw();
+    }
+    $("figcaption").textContent=caption;
+    photo.alt=caption;
+}
+photo.onclick=()=>photo.classList.toggle("zoom");
+view.onchange=scene.onchange=update;
+if (!cmp) {
+    new ResizeObserver(draw).observe(canvas.parentElement);
+    matchMedia("(prefers-color-scheme: dark)").onchange=draw;
+}
+$("#notes").textContent="Mean FPS divides frame count by elapsed seconds. Lows invert the mean duration of the slowest 1% and 0.1% of frames, rounded up. Percentiles use nearest rank. Stutters count frames over each threshold. Device VRAM uses sampled decimal MB across the GPU. The Mini HUD shows recent frames and tracked memory. "+
+    (cmp?"Review thresholds are −5% FPS, −10% 1% low, +10% p99 and +100 MB VRAM. White mask pixels are compared. A channel change over 24 on more than 0.5% of compared pixels prompts review.":"Timeline times start at each interval. GC and shader counters are cumulative. Sampling is approximately twice a second.");
+table("#runs",["Run","Commit","Build","FPS","1% low","p99 ms","VRAM MB","DRM warnings"],
+    (cmp?cmp.runs:[r]).map(x=>[x.run,x.commit.slice(0,10),x.build.slice(0,10),x.stats.whole.fps,
+                              x.stats.whole.low1,x.stats.whole.p99,x.stats.whole.vramMB,x.drmWarnings]));
+update();
+</script>
+</body>
+</html>
