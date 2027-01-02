@@ -13,15 +13,17 @@ voolkan is an unofficial, **LGPL-3.0** fork of [VulkanMod](https://github.com/xC
 
 ## Build, run, test
 Use JDK 21 and the Gradle wrapper only (no global Gradle). `JAVA_HOME` = any JDK 21:
-- **Linux server (RTX 3060 / Xvfb):** `$HOME/.local/jdks/temurin-21` (or set `VOOLKAN_JAVA21`).
+- **Linux server (RTX 3060 / Sway):** `$HOME/.local/jdks/temurin-21` (or set `VOOLKAN_JAVA21`).
 - **Windows:** `C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot` on the R7 PC, `jdk-21.0.9.10-hotspot` (already the user `JAVA_HOME`) on WAGAY.
 
 ```bash
-# Linux (build, repo checks, and unattended Xvfb RTX 3060 smoke test)
+# Linux (build, repo checks, and bounded RTX 3060 smoke tests)
 export JAVA_HOME="${VOOLKAN_JAVA21:-$HOME/.local/jdks/temurin-21}"
 ./gradlew build --no-daemon
 python3 tools/check-repo.py
-./tools/run-linux-smoke.sh --seconds 45 [--world voolkan-test]
+./tools/run-linux-smoke.sh --seconds 45
+./tools/run-linux-smoke.sh --display wayland --world HudTest --seconds 180
+python3 -B tools/smoke/test_smoke.py
 ```
 
 ```powershell
@@ -37,7 +39,7 @@ tools\make-test-world.ps1 -AcceptEula   # owner accepts the Mojang EULA
 Checklist: `docs/smoke-test.md`. Setup details: `docs/dev-setup.md`. On the R7 PC (its only GPU), on the base `runClient` fails with `Unsupported extension: [VK_KHR_dynamic_rendering]` by design until Phase 1. WAGAY has an RX 9070 XT, so reproduce the R7's limits there with `tools\run-r7-profile.ps1`.
 
 ### Headless & Linux GPU runner policy
-- **Linux server with Vulkan GPU + Xvfb (e.g., RTX 3060 + `xvfb-run`):** Automated agents MAY run timed, unattended in-game smoke/benchmark checks via `./tools/run-linux-smoke.sh` (always bounded with `--seconds`, using `--no-daemon`, and tearing down `Xvfb` + `KnotClient` cleanly before finishing a turn).
+- **Linux server with a Vulkan GPU and private display:** Automated agents may run bounded checks using `./tools/run-linux-smoke.sh` with `--seconds` and the wrapper's `--no-daemon`. Use headless Wayland for gameplay measurements and Xvfb for correctness only. See [Linux GPU smoke tests](docs/linux-gpu-smoke.md). Confirm all owned display, game and Gradle processes have exited.
 - **No-GPU / CI headless runners:** Runners without a Vulkan-capable GPU or display server stay strictly non-GUI: `./gradlew build --no-daemon` and `python3 tools/check-repo.py`.
 - **Target hardware parity:** In-game testing on Windows (R7 350 legacy `VkRenderPass`) is still done manually by the owner; macOS MoltenVK testing (Rounds 1-4) is done manually by the Mac tester with exported jars.
 
@@ -65,5 +67,5 @@ Follow the global rule. Dev servers and ports of other chats are not yours.
 Large downloads, logs and run folders are git-ignored (`logs/`, `run/`, `tools/mesa/`, `tools/bin/`, `test-world/*/`). Lavapipe is never registered system-wide; scripts use `VK_DRIVER_FILES` per process.
 
 ## Verify
-- **Linux (with JDK 21 at `$HOME/.local/jdks/temurin-21`):** Run `JAVA_HOME="$HOME/.local/jdks/temurin-21" ./gradlew build --no-daemon` and `python3 tools/check-repo.py` from the repo root. When validating rendering or runtime changes on a Linux Vulkan GPU host, also run `./tools/run-linux-smoke.sh --seconds 45` (and confirm no `runClient`, `Xvfb`, or Gradle daemon remains running).
+- **Linux (with JDK 21 at `$HOME/.local/jdks/temurin-21`):** Run `JAVA_HOME="$HOME/.local/jdks/temurin-21" ./gradlew build --no-daemon` and `python3 tools/check-repo.py` from the repo root. When validating rendering or runtime changes on a Linux Vulkan GPU host, also run `./tools/run-linux-smoke.sh --seconds 45` (and confirm no owned client, display or Gradle process remains running).
 - **Windows:** Run `.\gradlew build` with JDK 21 `JAVA_HOME`, along with `powershell -File .\tools\check-notices.ps1`, `powershell -File .\tools\check-lang.ps1`, and `powershell -File .\tools\check-linerefs.ps1` (or `python tools/check-repo.py`).

@@ -9,14 +9,14 @@ Self-contained execution roadmap for autonomous build passes on Linux (RTX 3060 
   - **PR #12 (`origin/feat/v1-6-1-perf-fixes`):** Per-frame swapchain depth, valid `shaderc` target env + native-heap includer, in-order `copyImageToBuffer`/`downloadTexture`, mid-frame `flushCmds` pass preservation + main-pass reuse barriers, resource/FBO/view/pipeline leak fixes, `MemoryManager` inter-frame free staging, `DeviceMappableMemory` coherent/flush handling, un-gated draw coalescing & zero-alloc `PipelineState`, `ItemModelGapFix` span merging, `AsyncScreenshotManager` zero-`byte[]` copy + in-place swizzle, `oldSwapchain` recreation, cross-platform persistent `DescriptorSets` caching + lazy/folded clears + direct-write/ringed UBOs, hardware `VK_FILTER_NEAREST` terrain fast path, VMA `AUTO_PREFER_DEVICE` spillover, and VRAM-tiered `StagingBuffer` sizing (16/32/64 MB).
   - **PR #13 (`origin/setup/docs-refresh`):** Docs & Modrinth listing refresh for v1.6.0 (`Fabric Loader 0.17.3+` documented).
 - **Branch base rule for Phase 1:**
-  - Cut `feat/v1-7-phase-1` from `origin/main` and carry forward the uncommitted Linux tooling and documentation, preserving PR #13's edits.
+  - After the testing PR merges, cut `feat/v1-7-phase-1` from updated `origin/main`. The Linux tooling and setup notes ship together.
   - Never commit or push directly to `main`. Follow `AGENTS.md` LGPL-3.0 modification notice rules on every modified file under `src/main/java/net/vulkanmod/` and zero AI attribution in commits/code/PRs.
 
 ## Phases at a Glance
 
 | Phase | Target | Focus | Effort | Overnight Linux RTX 3060 E2E? | Status |
 |---|---|---|---|---|:---:|
-| **Phase 0.5** | Testing infrastructure | Reliable gameplay benchmarks, visual checks and regression reports | M | Yes | Assigned to implementation thread |
+| **Phase 0.5** | Testing infrastructure | Reliable gameplay benchmarks, visual checks and regression reports | M | Yes | Verified on Linux |
 | **Phase 1 (Wave 1)** | `v1.6.2` / `v1.7` | Linux `Platform`/Wayland fixes, staging-proportional `ChunkUploadBudget`, scoped `DescriptorSets` epoch, `IndirectBuffer` fixes, JUnit 5 suite + CI, cross-platform test-world & benchmark integration | S–M | **Yes — 100% E2E** | After Phase 0.5 |
 | **Phase 2 (Wave 2)** | `v1.7` | Desktop & iGPU perf unlocks (`inlineImageUploads`, offscreen FBO batching, narrow barriers), verified dead-code/mixin/resource sweep, `VkGpuDevice`/`VkSampler`/`copyToBuffer`/`fabric.mod.json` fixes, `CloudRenderer` leak fix, conservative iGPU/shared-memory `AreaBuffer`/`DrawParametersBuffer` trim, generalized Linux Vulkan validation runner | M | **Yes — 100% E2E** | Planned |
 | **Phase 3 (Wave 3)** | `v1.7` / `1.21.11` LTS | Chunk-meshing GC/copy cuts (`RenderRegionBuilder`/`BiomeData`/`TerrainBuilder`) for laptop/iGPU 1% lows, Linux/Windows `PowerSource` + `DiagnosticsReport` sync + `-Dvoolkan.debugLabels=true`, post-PR-#12 `VulkanPerfOpts` gate consolidation & hotspot decomposition | M | **Mostly E2E** (Windows power probe verified on Windows) | Planned |
@@ -34,9 +34,9 @@ Self-contained execution roadmap for autonomous build passes on Linux (RTX 3060 
 
 ---
 
-## Phase 0.5: Testing infrastructure [Assigned to implementation thread]
+## Phase 0.5: Testing infrastructure [Verified on Linux]
 
-**Goal:** Establish repeatable evidence before changing renderer performance. Extend the existing [Linux GPU runner](linux-gpu-smoke.md) on the RTX 3060. Keep controls development-only and isolate writes in disposable world copies. The current stationary HUD samples cover at most 512 frames and are not a performance baseline.
+**Goal:** Establish repeatable evidence before changing renderer performance. Extend the existing [Linux GPU runner](linux-gpu-smoke.md) on the RTX 3060. Keep controls development-only and isolate writes in disposable world copies. The rolling HUD covers at most 512 frames. Use the measured intervals below for comparisons.
 
 ### Implementation order and acceptance
 
@@ -45,6 +45,23 @@ Self-contained execution roadmap for autonomous build passes on Linux (RTX 3060 
 3. **Whole-run data.** Record raw frame times for each measured segment, duration, frame count, mean FPS, 1% and 0.1% lows, p95/p99 frame times and stutter counts with definitions. Include CPU, RAM, GC, GPU utilization, clocks, temperature, power, VRAM, chunk and shader activity. Identify unavailable counters explicitly. Save machine-readable data and a self-contained interactive HTML report with timelines and screenshots. Keep capture overhead out of performance samples.
 4. **Regression checks.** Compare matched builds of voolkan with three runs per build and medians. Flag provisional changes of −5% average FPS, −10% 1% lows, +100 MB peak VRAM or +10% p99 frame time. Calibrate against repeat variance before enforcing performance thresholds. Flag new Vulkan validation errors when validation is enabled and distinguish missing coverage. Compare fixed camera frames with animated regions and HUD masked, retain originals and difference images, and reject blank or corrupt output. Never silently replace a reference.
 5. **Verify and hand off.** Exercise the 1080p flow and 720p quick check, compare repeated runs, test failure detection with controlled fixtures, inspect real captures, run the build and repository checks and verify no owned processes remain. Record results, limitations and reproducible commands here and in STATUS.md. Keep test artifacts out of Git.
+
+### Verification record · 2027-01-02
+
+The [Linux GPU harness](linux-gpu-smoke.md) completed the three checks on HudTest at 1080p and a 720p development check. The 720p run exposed counter initialization inside the first interval. Calibration below uses the corrected 1080p probe with counters initialized before the teleport, all 1,057 chunks loaded and inactivity throttling restricted to minimized windows. The server confirmed the 544-block flight and gold placement. The captures show a readable HUD, the changed view and the stone-to-gold transition.
+
+Six completed 1080p launches alternated between two groups of three on identical compiled voolkan classes (hash prefix 1d3b592eac25), resources, probe and snapshot (d9195f9e9728). NVIDIA RTX 3060, Dynamic, Sway, JDK 21.0.13.1. The 128,363 measured frames exclude startup, warmup, captures and settling. No completed run was discarded. Two interrupted batch launches had no complete evidence and were excluded. Validation was off for the calibration.
+
+| Whole-run median | Reference | Repeat | Change |
+|---|---:|---:|---:|
+| Mean FPS | 743.72 | 723.24 | −2.75% |
+| 1% low FPS | 84.20 | 74.91 | −11.03% |
+| p99 frame time | 6.83 ms | 6.87 ms | +0.60% |
+| Peak device VRAM | 1,321.14 MB | 1,267.07 MB | −54.07 MB |
+
+The 1% low crossed the review threshold on identical code. Whole-run mean FPS ranged from 502.62 to 969.24 with variable competing host load. Keep thresholds advisory and recalibrate on a quiet host before gating. All nine visual comparisons were below 0.057% changed pixels in the unmasked area. Each completed launch logged one Sway DRM warning before world readiness. Its timing cost remains unknown.
+
+Reproduce with `./tools/run-linux-smoke.sh --display wayland --world HudTest --seconds 180` and repeat with `--resolution 720` for a quick check. Use the explicit three-per-group comparison command in the linked guide. JDK 21 wrapper build, `python3 tools/check-repo.py` and all 11 offline smoke tests passed. The separate optional `--linerefs` audit found 29 pre-existing historical references out of date. Windows and macOS remain manual.
 
 **Concept only, deferred:** A future test could compare vanilla, Sodium, upstream VulkanMod and voolkan on matched workloads. Do not build, download or run competitor integrations in Phase 0.5.
 

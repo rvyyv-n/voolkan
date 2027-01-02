@@ -13,8 +13,8 @@ python3 tools/check-repo.py
 ```
 
 - Set `GRADLE_USER_HOME` to a secondary SSD cache directory if keeping the root disk lean.
-- `tools/check-repo.py` runs the same LGPL modification notice, language key, and `docs/line-refs.txt` checks as the Windows `.ps1` scripts using Python 3 stdlib only.
-- `tools/run-linux-smoke.sh` uses the accelerated local bundle when available. Use `--display wayland` for performance checks or `--display xvfb` for compatibility only.
+- `tools/check-repo.py` checks LGPL modification notices and language keys using the Python 3 standard library. Add `--linerefs --report` separately to audit historical plan references.
+- `tools/run-linux-smoke.sh` requires Pillow and uses the accelerated local bundle when available. Use `--display wayland` for performance checks or `--display xvfb` for compatibility only.
 
 ---
 
