@@ -1,7 +1,7 @@
 # voolkan: agent rules
 
 ## Start here
-Read `STATUS.md` (open work, one page) first. Do not read `ROADMAP.md` or `docs/` in full: grep ROADMAP.md by tag, and use the map in `docs/README.md` to open only the one doc you need. Keep `STATUS.md` current when an item opens, closes or changes owner.
+Read `STATUS.md` (open work, one page, local checkout) and `docs/v1-7-roadmap.md` (tracked active roadmap for Phases 1–4, available in worktrees too) first. Use the map in `docs/README.md` to open only the one doc you need. Keep `STATUS.md` and `docs/v1-7-roadmap.md` current when an item opens, closes, or changes owner.
 
 ## Goal
 voolkan is an unofficial, **LGPL-3.0** fork of [VulkanMod](https://github.com/xCollateral/VulkanMod) by xCollateral. It makes Minecraft **1.21.11** run on an **AMD Radeon R7 350** (GCN1, 2 GB VRAM, Windows driver 23.11.1, Vulkan 1.2.178, no `VK_KHR_dynamic_rendering`) by repairing VulkanMod's legacy `VkRenderPass` path, adds stability, FPS, QoL, and low-latency work, and supports **Apple Silicon macOS** via MoltenVK. PvP features live in a separate mod, not here. The plan is `ROADMAP.md` (phases 0-6, milestone `first-world` = a world renders on the R7).
@@ -12,8 +12,20 @@ voolkan is an unofficial, **LGPL-3.0** fork of [VulkanMod](https://github.com/xC
 - Upstream code stays in `net.vulkanmod`; new voolkan-only code goes in `dev.voolkan`. Changed upstream files get the LGPL modification notice.
 
 ## Build, run, test
-Use JDK 21 and the Gradle wrapper only (no global Gradle). `JAVA_HOME` = any JDK 21: `C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot` on the R7 PC, `jdk-21.0.9.10-hotspot` (already the user `JAVA_HOME`) on WAGAY.
+Use JDK 21 and the Gradle wrapper only (no global Gradle). `JAVA_HOME` = any JDK 21:
+- **Linux server (RTX 3060 / Xvfb):** `$HOME/.local/jdks/temurin-21` (or set `VOOLKAN_JAVA21`).
+- **Windows:** `C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot` on the R7 PC, `jdk-21.0.9.10-hotspot` (already the user `JAVA_HOME`) on WAGAY.
+
+```bash
+# Linux (build, repo checks, and unattended Xvfb RTX 3060 smoke test)
+export JAVA_HOME="${VOOLKAN_JAVA21:-$HOME/.local/jdks/temurin-21}"
+./gradlew build --no-daemon
+python3 tools/check-repo.py
+./tools/run-linux-smoke.sh --seconds 45 [--world voolkan-test]
+```
+
 ```powershell
+# Windows
 .\gradlew build
 .\gradlew runClient
 tools\run-validation.ps1 [-Lavapipe] [-World voolkan-test] [-AutoQuitSeconds N]
@@ -24,8 +36,10 @@ tools\make-test-world.ps1 -AcceptEula   # owner accepts the Mojang EULA
 ```
 Checklist: `docs/smoke-test.md`. Setup details: `docs/dev-setup.md`. On the R7 PC (its only GPU), on the base `runClient` fails with `Unsupported extension: [VK_KHR_dynamic_rendering]` by design until Phase 1. WAGAY has an RX 9070 XT, so reproduce the R7's limits there with `tools\run-r7-profile.ps1`.
 
-### Headless builder runner policy
-Automated builder runners operating in headless or multi-project environments must NOT run `runClient`, interactive test worlds, or any scripts that spawn GLFW/GUI windows. Verification on headless builder runners is strictly non-GUI: `.\gradlew build` (and offline compiler/test checks). In-game testing on Windows (R7 350) is done manually by the owner; macOS in-game testing (Rounds 1-4) is done manually by the Mac tester with exported jars.
+### Headless & Linux GPU runner policy
+- **Linux server with Vulkan GPU + Xvfb (e.g., RTX 3060 + `xvfb-run`):** Automated agents MAY run timed, unattended in-game smoke/benchmark checks via `./tools/run-linux-smoke.sh` (always bounded with `--seconds`, using `--no-daemon`, and tearing down `Xvfb` + `KnotClient` cleanly before finishing a turn).
+- **No-GPU / CI headless runners:** Runners without a Vulkan-capable GPU or display server stay strictly non-GUI: `./gradlew build --no-daemon` and `python3 tools/check-repo.py`.
+- **Target hardware parity:** In-game testing on Windows (R7 350 legacy `VkRenderPass`) is still done manually by the owner; macOS MoltenVK testing (Rounds 1-4) is done manually by the Mac tester with exported jars.
 
 ## Git rules
 - Commit locally with the repo's configured identity. One commit per logical step.
@@ -51,4 +65,5 @@ Follow the global rule. Dev servers and ports of other chats are not yours.
 Large downloads, logs and run folders are git-ignored (`logs/`, `run/`, `tools/mesa/`, `tools/bin/`, `test-world/*/`). Lavapipe is never registered system-wide; scripts use `VK_DRIVER_FILES` per process.
 
 ## Verify
-For a test handoff, run `.\gradlew build` from the repo root with the JDK 21 `JAVA_HOME` above, along with `powershell -File .\tools\check-notices.ps1` and `powershell -File .\tools\check-linerefs.ps1`. Do not run the game or the validation scripts.
+- **Linux (with JDK 21 at `$HOME/.local/jdks/temurin-21`):** Run `JAVA_HOME="$HOME/.local/jdks/temurin-21" ./gradlew build --no-daemon` and `python3 tools/check-repo.py` from the repo root. When validating rendering or runtime changes on a Linux Vulkan GPU host, also run `./tools/run-linux-smoke.sh --seconds 45` (and confirm no `runClient`, `Xvfb`, or Gradle daemon remains running).
+- **Windows:** Run `.\gradlew build` with JDK 21 `JAVA_HOME`, along with `powershell -File .\tools\check-notices.ps1`, `powershell -File .\tools\check-lang.ps1`, and `powershell -File .\tools\check-linerefs.ps1` (or `python tools/check-repo.py`).

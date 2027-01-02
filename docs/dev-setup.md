@@ -1,4 +1,24 @@
-# Dev setup (Windows)
+# Dev setup (Windows & Linux)
+
+## Linux server (RTX 3060 + headless Wayland)
+
+Verified on Debian/Proxmox LXC with an NVIDIA GeForce RTX 3060 (`/dev/nvidia0`, `/dev/dri/renderD128`, `libvulkan1`, `nvidia-vulkan-icd`) and [GPU-backed Sway](linux-gpu-smoke.md).
+
+```bash
+export JAVA_HOME="${VOOLKAN_JAVA21:-$HOME/.local/jdks/temurin-21}"
+export PATH="$JAVA_HOME/bin:$PATH"
+./gradlew build --no-daemon
+python3 tools/check-repo.py
+./tools/run-linux-smoke.sh --seconds 45
+```
+
+- Set `GRADLE_USER_HOME` to a secondary SSD cache directory if keeping the root disk lean.
+- `tools/check-repo.py` runs the same LGPL modification notice, language key, and `docs/line-refs.txt` checks as the Windows `.ps1` scripts using Python 3 stdlib only.
+- `tools/run-linux-smoke.sh` uses the accelerated local bundle when available. Use `--display wayland` for performance checks or `--display xvfb` for compatibility only.
+
+---
+
+## Windows
 
 Installed on 2026-10-05 via `winget` unless noted. Re-create with the commands below.
 
