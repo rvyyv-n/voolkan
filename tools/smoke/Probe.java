@@ -42,6 +42,9 @@ public final class Probe {
             data.put("jvmMs", ManagementFactory.getRuntimeMXBean().getStartTime());
             data.put("worldLoadMs", worldLoadMs);
             data.put("readyMs", System.currentTimeMillis());
+            data.put("java", System.getProperty("java.version"));
+            data.put("cores", Runtime.getRuntime().availableProcessors());
+            data.put("heapMax", Runtime.getRuntime().maxMemory());
             data.put("gpu", CompatInfo.gpu());
             data.put("driver", DeviceManager.device.driverVersion);
             data.put("path", CompatInfo.renderPath());
@@ -57,10 +60,12 @@ public final class Probe {
             System.out.println("Smoke ready " + data);
         }
         if (!loaded || !focused) throw new IllegalStateException("Lost focus or scene");
-        if (now - ready >= (WORLD ? 10 : 2) * 1_000_000_000L) {
+        if (WORLD) {
+            Gameplay.frame(mc, now);
+        } else if (now - ready >= 2_000_000_000L) {
             if (!data.containsKey("capture")) {
                 data.put("capture", true);
-                capture(mc, WORLD ? "gameplay" : "menu");
+                capture(mc, "menu");
             } else if (!capturing) finish(mc);
         }
     }

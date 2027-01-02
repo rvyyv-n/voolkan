@@ -11,7 +11,8 @@ import subprocess
 import tempfile
 import time
 
-from evidence import read_run
+from evidence import read_run, summarize, validation_errors
+from gpu import GPU
 
 ROOT = Path.cwd()
 STACK = ROOT / "tools/bin/wayland/usr"
@@ -64,7 +65,7 @@ def prepare(client, args, width, height):
                    overrideHeight=height, fullscreen="false", startedCleanly="true",
                    onboardAccessibility="false", tutorialStep="none", enableVsync="false",
                    maxFps=260, renderDistance=16, simulationDistance=12, bobView="false",
-                   fov=0.0, renderClouds='"false"')
+                   fov=0.0, inactivityFpsLimit='"minimized"', renderClouds='"false"')
     (client / "options.txt").write_text("".join(f"{k}:{v}\n" for k, v in options.items()))
     if args.world:
         save = client / "saves" / args.world
@@ -132,15 +133,18 @@ def launch(args, out, runtime, width, height, processes):
     if game_args:
         cmd.append("--args=" + " ".join(game_args))
     check()
+    gpu = GPU()
     launched = time.time_ns() // 1_000_000
     display_processes = processes.copy()
     client = start(cmd, "game.log")
     while client.poll() is None:
         check()
+        if gpu.name and (not gpu.samples or time.monotonic_ns() - gpu.samples[-1]["ns"] >= 500_000_000):
+            gpu.sample()
         time.sleep(.1)
     if client.returncode:
         raise RuntimeError(f"runClient failed ({client.returncode}), see game.log")
-    return launched
+    return launched, gpu
 
 
 def main():
@@ -153,6 +157,9 @@ def main():
     parser.add_argument("--validation", action="store_true", help="require the Khronos validation layer")
     parser.add_argument("game_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.game_args and (args.game_args[0] != "--" or any(
+            flag in arg for arg in args.game_args for flag in ("--gameDir", "--quickPlay", "--server"))):
+        parser.error("Use --world for local saves and -- before game arguments")
     if args.seconds is None:
         args.seconds = 120 if args.world else 45
     if args.world == "" or args.seconds <= 0 or any(not name.replace("-", "").replace("_", "").isalnum()
@@ -174,17 +181,30 @@ def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     with tempfile.TemporaryDirectory(prefix="voolkan.") as runtime:
         try:
-            launched = launch(args, out, Path(runtime), width, height, processes)
+            launched, gpu = launch(args, out, Path(runtime), width, height, processes)
         finally:
             for sig in (signal.SIGTERM, signal.SIGINT):
                 signal.signal(sig, signal.SIG_IGN)
             cleanup(processes)
     log = (out / "game.log").read_text(errors="replace")
-    if "Stopping!" not in log or "BUILD SUCCESSFUL" not in log or (args.world and "joined the game" not in log):
+    if ("Stopping!" not in log or "BUILD SUCCESSFUL" not in log or "Game crashed!" in log
+            or (args.world and ("joined the game" not in log or "All dimensions are saved" not in log))):
         raise RuntimeError("Missing clean shutdown or world join")
     data = read_run(out, args, width, height)
     data.update(display=args.display, launchMs=launched, snapshot=snapshot)
+    data["cpu"] = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
+                        if line.startswith("model name")), "unavailable")
+    data.update(build=fingerprint(ROOT / "build/classes/java/main") + ":" + fingerprint(ROOT / "build/resources/main"),
+                probe=fingerprint(out / "probe"), gameArgs=args.game_args, world=args.world,
+                commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                run=out.name, drmWarnings=(out / "display.log").read_text().count("Failed to get backend DRM FD"))
+    data["gpuSamples"] = gpu.samples if gpu.name == data["gpu"] else []
+    data["validationErrors"] = validation_errors(log) if args.validation else None
+    if args.world:
+        summarize(data)
     (out / "result.json").write_text(json.dumps(data, indent=2))
+    if args.world:
+        print("Measured intervals:", data["stats"]["whole"], flush=True)
 
 
 if __name__ == "__main__":
