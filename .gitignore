@@ -33,6 +33,7 @@ bin/
 run/
 
 # voolkan local
+__pycache__/
 logs/
 tools/mesa/
 tools/bin/
