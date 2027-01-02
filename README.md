@@ -5,68 +5,86 @@
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11-brightgreen.svg)](https://minecraft.net/)
 [![Fabric](https://img.shields.io/badge/Loader-Fabric-blue.svg)](https://fabricmc.net/)
 [![Vulkan](https://img.shields.io/badge/Vulkan-1.2%2B-red.svg)](https://www.vulkan.org/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-informational.svg)](https://github.com/rvyyv-n/voolkan)
 [![License](https://img.shields.io/badge/License-LGPL--3.0-orange.svg)](./LICENSE)
 [![Release](https://img.shields.io/badge/Release-v1.6.0%2B1.21.11-brightgreen.svg)](https://github.com/rvyyv-n/voolkan/releases/tag/v1.6.0%2B1.21.11)
 
-**voolkan** is a high-performance Vulkan renderer for Minecraft 1.21.11 (Fabric) on **Windows** and **Apple Silicon macOS**, built for high frame rates, low input latency, and steady frame pacing — including on older GPUs and budget systems that other Vulkan renderers cannot run on.
+**voolkan** is an unofficial LGPL-3.0 fork of [VulkanMod](https://github.com/xCollateral/VulkanMod) (based on `0.6.8+1.21.11`, commit `7f69043`) for Minecraft 1.21.11 on Fabric. It adds Apple Silicon macOS support, an automatic legacy render path for older Vulkan 1.2 Windows GPUs, frame-pacing options, shader/pipeline caching, and built-in quality-of-life settings.
 
-## What voolkan solves
+Not affiliated with or endorsed by the VulkanMod authors, Mojang, Microsoft, or FabricMC.
 
-- **Driver bottlenecks:** Minecraft's OpenGL renderer is limited by driver overhead and single-threaded draw submission. voolkan replaces it with a native Vulkan engine that cuts CPU draw-call cost and submits GPU work more efficiently.
-- **Older GPUs left behind:** Most Vulkan renderers require `VK_KHR_dynamic_rendering`. voolkan automatically falls back to a repaired classic `VkRenderPass` path when that extension is missing, so hardware such as **AMD GCN 1 (Radeon R7 350)** and other Vulkan 1.2 devices gets full Vulkan rendering instead of a startup error.
-- **Apple Silicon macOS via MoltenVK:** Full Vulkan portability support, tile-based GPU (TBDR) pass optimizations, zero-staging unified-memory writes, notch-safe borderless and native macOS fullscreen modes, and a live 1× **Reduce Resolution** toggle (verified at **180 FPS** full 2× Retina and **250 FPS** at 1× on an M3 MacBook Air).
-- **Stutter and input lag:** Configurable per-frame chunk upload budgeting, async chunk uploads, a precise sleep-then-spin frame limiter, disk-cached SPIR-V shaders and pipelines, and world-load pipeline warm-up keep frame times smooth.
+## Features
 
-## Highlights
+VulkanMod (by xCollateral and contributors) provides the core Vulkan rendering engine, multi-threaded chunk builder, and base culling. On top of that, voolkan adds:
 
-- **Legacy & modern Vulkan paths:** Automatic `VkRenderPass` fallback on older GPUs without dynamic rendering, plus deep performance optimizations (Early-Z pre-pass, descriptor/state caching, shared section slab, and BAR streaming buffers) across Windows and macOS.
-- **Apple Silicon tuning:** Tile-GPU attachment folding, unified-memory direct writes, automatic battery FPS cap, and live Retina / 1× **Reduce Resolution** switching without restarting.
-- **Frame pacing, present modes & Dynamic FPS+:** Unified **Present Mode** selector (`Auto`, `Immediate`, `Mailbox`, `FIFO`, `FIFO Relaxed`), precise frame limiting, configurable render queue and swapchain images, background/battery FPS caps, **Minimized Render Pause**, **Background Audio Dimming**, compact **Mini-HUD** (FPS / avg ms / 1% low / VRAM), and **Performance / Balanced / Quality / Battery / Competitive** presets.
-- **Scalability & burst control:** World Resolution scaling (50–100% with crisp HUD), configurable per-frame chunk upload budget (immediate player edits bypass the cap), per-frame particle limit, pre-spawn particle filters, particle frustum culling, native **Cull Leaves**, detail toggles, and separate block-entity and decorative-entity render distances.
-- **Visual clarity, camera & QoL:** Lightmap-bypass **Fullbright**, server-fair **Granular Fog**, **Clear Void**, **Menu Background Blur** skip, **Smooth Zoom**, **Hand-Only View Bobbing**, **Low Fire / Low Shield**, overlay toggles, bake-time 2D item model hairline-gap fix, and frame-fenced **Async Screenshots** with native OS clipboard copy.
-- **Fast reloads & diagnostics:** **No-Overlay Pack Reload**, **Fadeless**, **Fast Language Reload**, **Force Close Loading Screen**, **Async Pack Scan**, on-disk shader and pipeline caches, world-load pipeline warm-up, F3 VRAM + average / 1% low frame-time stats, one-click privacy-sanitized **Copy Diagnostics**, and plain-English startup failure guidance.
-- **Settings UI v2:** Five organized tabs (**Video**, **Graphics**, **Performance**, **Visuals & QoL**, **System**) with collapsible groups, live active-override summaries, mod-alias search, modified-from-default dots, and per-option / per-page reset to platform defaults.
+- **Older Windows GPUs:** Runs on Vulkan 1.2 GPUs without `VK_KHR_dynamic_rendering` (such as AMD GCN 1) — where upstream VulkanMod 0.6.8 fails to start — using an automatic fallback `VkRenderPass` path, with manual Auto / Dynamic / Legacy selection in settings.
+- **Apple Silicon macOS (MoltenVK):** Vulkan portability (`VK_KHR_portability_subset`), Apple Silicon memory optimizations, notch-safe borderless or native macOS fullscreen, live 1× Reduce Resolution toggle, and optional MacBook Battery FPS Cap (off by default, or enabled via the Battery preset).
+- **Frame pacing & Dynamic FPS:** Present Mode selector, frame limiter, render-queue and swapchain controls, background FPS cap, Minimized Render Pause, and Background Volume dimming.
+- **Scaling & caches:** World Resolution scaling (50–100% with native HUD), per-frame chunk upload budget, on-disk shader and pipeline caches, and incremental world-load pipeline warm-up.
+- **Visual clarity & camera:** Fullbright with keybind, granular fog controls (Blindness and Darkness always preserved), Clear Void, Smooth Zoom, view bobbing modes, and low fire/shield options.
+- **Culling, screenshots & reloads:** Particle limits, filters, and frustum culling, native Cull Leaves, 2D item model gap fix, async screenshots with optional clipboard copy, and faster pack/language reloads.
+- **Settings UI & diagnostics:** Five-tab video settings screen with presets, mod-alias search, per-option/page reset, optional Mini-HUD and F3 frame-time/VRAM stats, one-click Copy Diagnostics export, and plain-English startup failure dialogs.
 
-## Download
+## Installation
 
-Release [v1.6.0+1.21.11](https://github.com/rvyyv-n/voolkan/releases/tag/v1.6.0%2B1.21.11):
+Download [v1.6.0+1.21.11](https://github.com/rvyyv-n/voolkan/releases/tag/v1.6.0%2B1.21.11) and drop the mod jar into your Fabric `mods` folder:
 
-| File | What it is |
+| File | Description |
 |---|---|
-| [`voolkan-1.6.0+1.21.11.jar`](https://github.com/rvyyv-n/voolkan/releases/download/v1.6.0%2B1.21.11/voolkan-1.6.0%2B1.21.11.jar) | The mod. Drop it into your Fabric `mods` folder. |
+| [`voolkan-1.6.0+1.21.11.jar`](https://github.com/rvyyv-n/voolkan/releases/download/v1.6.0%2B1.21.11/voolkan-1.6.0%2B1.21.11.jar) | Client mod jar (Fabric 1.21.11). |
 | [`voolkan-1.6.0+1.21.11-sources.jar`](https://github.com/rvyyv-n/voolkan/releases/download/v1.6.0%2B1.21.11/voolkan-1.6.0%2B1.21.11-sources.jar) | Corresponding source archive (LGPL-3.0). |
 
-Requirements:
-- **Minecraft 1.21.11** and **Fabric Loader** (`0.14.14+`; tested with `0.18.4`). Required Fabric API modules and LWJGL/MoltenVK natives are bundled inside the mod jar.
-- **Windows:** A GPU and driver supporting Vulkan 1.2 (works with or without `VK_KHR_dynamic_rendering`).
-- **macOS:** Apple Silicon (M1 or later; Intel Macs are untested) using Prism Launcher or the official Minecraft Launcher (for `-XstartOnFirstThread`).
+### Requirements
+
+- **Minecraft & Loader:** Minecraft `1.21.11` with Fabric Loader `0.17.3+` (tested on `0.18.4`). Required Fabric API modules and LWJGL/MoltenVK natives are bundled in the jar.
+- **Windows:** 64-bit Windows with a Vulkan 1.2 GPU and driver (with or without `VK_KHR_dynamic_rendering`).
+- **macOS:** Apple Silicon (M1 or later; Intel Macs untested). Launchers must pass `-XstartOnFirstThread` (Prism Launcher and the official Minecraft Launcher add this automatically).
+- **Linux:** Untested (Linux natives remain bundled, so it may still run).
 
 ## Tested hardware
 
-- **Windows (legacy `VkRenderPass` path):** AMD Radeon R7 350 (GCN 1, Vulkan 1.2.178) — verified across extended gameplay and clean swapchain rebuilds.
-- **Windows (modern `VK_KHR_dynamic_rendering` path):** NVIDIA GeForce RTX 2060 SUPER.
-- **macOS (Apple Silicon / MoltenVK):** Apple M3 MacBook Air (macOS Tahoe 26.6.2, MoltenVK 1.2.6 / Vulkan 1.2.261 — extended play and stress runs with zero crashes or Vulkan errors) and Apple M5 MacBook Air.
+- **Windows (legacy `VkRenderPass` path):** AMD Radeon R7 350 (GCN 1, Vulkan 1.2.178)
+- **Windows (modern `VK_KHR_dynamic_rendering` path):** NVIDIA GeForce RTX 2060 SUPER, NVIDIA GeForce RTX 3060 Ti
+- **macOS (Apple Silicon / MoltenVK):** Apple M3 MacBook Air (macOS Tahoe 26.6.2, MoltenVK 1.2.6 / Vulkan 1.2.261), Apple M5 MacBook Air
+
+In one reference run on an Apple M3 MacBook Air (75-mod pack, 16-chunk render distance, VSync off), it ran at **180 FPS** at full 2× Retina (`2940×1846`) and **250 FPS** with Reduce Resolution enabled (`1470×923`). Results vary by hardware, world, and modpack.
 
 ## Compatibility
 
-voolkan replaces Minecraft's OpenGL renderer, so mods that hook OpenGL, window management or Sodium internals do not work with it:
+voolkan replaces Minecraft's OpenGL renderer, so mods that replace the renderer, rely on OpenGL/Sodium internals, or hook vanilla fullscreen management will not work. It also declares `provides: vulkanmod`, which prevents loading alongside VulkanMod itself while allowing VulkanMod add-ons to load:
 
-- **Cubes Without Borders / borderless mods:** incompatible. Use voolkan's built-in borderless windowed mode instead.
-- **Sodium** (and Embeddium, Rubidium): incompatible. voolkan has its own chunk mesher and upload budgeting.
-- **Iris / Oculus:** incompatible (they depend on OpenGL GLSL pipelines and Sodium).
-- **OptiFine / Canvas:** incompatible.
+- **Incompatible:** VulkanMod (do not install both), Sodium / Embeddium, Iris / Oculus, OptiFine / Canvas, Cubes Without Borders / Borderless Mining (use voolkan's built-in Windowed Fullscreen mode instead).
+- **Optional companion:** [Not Enough Vulkan](https://modrinth.com/mod/not-enough-vulkan).
 
-The full list, including mods that break on 1.21.11 and recommended companions, is in [`docs/compatibility.md`](docs/compatibility.md).
+See [`docs/compatibility.md`](docs/compatibility.md) for full mod notes and 1.21.11-specific conflicts.
+
+### What about shaders?
+
+Shaderpacks (Iris/OptiFine) are not supported — voolkan does not include a shaderpack pipeline.
+
+## Reporting issues
+
+Open an issue on the [GitHub issue tracker](https://github.com/rvyyv-n/voolkan/issues) and attach your **Copy Diagnostics** output (from the settings screen; local paths and usernames are stripped automatically) or `logs/latest.log`.
+
+## Building from source
+
+Requires **JDK 21** (such as Eclipse Temurin) and the included Gradle wrapper:
+
+```bash
+./gradlew build
+```
+
+On Windows PowerShell, run `.\gradlew build`. Output jars are written to `build/libs/`. See [`docs/dev-setup.md`](docs/dev-setup.md) for validation layers, test profiles, and development setup.
 
 ## Documentation
 
-- **Build & development setup:** [`docs/dev-setup.md`](docs/dev-setup.md)
-- **Mod compatibility:** [`docs/compatibility.md`](docs/compatibility.md)
-- **Documentation index:** [`docs/README.md`](docs/README.md)
-- **Roadmap & status:** [`ROADMAP.md`](ROADMAP.md)
-- **Code conventions & contributing:** [`docs/conventions.md`](docs/conventions.md)
+- [`docs/dev-setup.md`](docs/dev-setup.md) — build, validation layers, and test profiles
+- [`docs/compatibility.md`](docs/compatibility.md) — mod compatibility and known 1.21.11 conflicts
+- [`docs/presets.md`](docs/presets.md) — exact settings applied by each preset
+- [`docs/conventions.md`](docs/conventions.md) — branches, commits, packages, and LGPL notices
+- [`docs/README.md`](docs/README.md) — full documentation index
 
 ## License and credits
 
-voolkan is licensed under **LGPL-3.0** (see [`LICENSE`](LICENSE)). It is an unofficial, independent fork of [VulkanMod](https://github.com/xCollateral/VulkanMod) by **xCollateral and contributors**, whose original copyright notices are preserved. voolkan is not affiliated with or endorsed by the VulkanMod authors. It also bundles Fabric API modules and LWJGL; full third-party notices and licenses are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`licenses/`](licenses/).
+voolkan is licensed under the **[GNU LGPL-3.0](LICENSE)**. All credit for the base Vulkan renderer goes to **xCollateral** and the [VulkanMod](https://github.com/xCollateral/VulkanMod) contributors, whose original copyright notices are preserved; upstream files modified by voolkan carry LGPL modification notices.
+
+See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`licenses/`](licenses/) for third-party attributions and licenses, including Fabric API, LWJGL, MoltenVK, Vulkan Memory Allocator, Shaderc, and early-2024 LGPL-3.0 Sodium light code via VulkanMod.

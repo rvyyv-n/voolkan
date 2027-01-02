@@ -33,7 +33,7 @@ Branches are short-lived and reach `main` through a pull request (CI in `.github
 ## Packages
 
 - Upstream code stays in `net.vulkanmod` (keeps rebases and cherry-picks clean).
-- New voolkan-only code goes in **`dev.voolkan`** (proposed), e.g. `dev.voolkan.compat` (render-path detection), `dev.voolkan.latency`. Small changes to upstream classes stay in their upstream package.
+- New voolkan-only code goes in **`dev.voolkan`**, e.g. `dev.voolkan.compat` (render-path detection), `dev.voolkan.latency`. Small changes to upstream classes stay in their upstream package.
 
 ## Config and properties
 
@@ -53,4 +53,4 @@ Upstream VulkanMod is LGPL-3.0. Every upstream file we change gets this comment 
  */
 ```
 
-New files under `dev.voolkan` use a standard LGPL-3.0 header naming "voolkan". Don't remove existing copyright notices. `LICENSE` stays; `COPYING` (GPL-3.0 text) is added at release time (Phase 5.1).
+New files under `dev.voolkan` use a standard LGPL-3.0 header naming "voolkan". Don't remove existing copyright notices. `LICENSE` (LGPL-3.0) and `COPYING` (GPL-3.0 text) both stay in the repo root and are bundled in the mod jar.
